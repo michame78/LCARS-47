@@ -453,6 +453,19 @@ void deskbotUiLoop() {
   }
   Control c;
   if (nextCommand(c)) command(c);
+  const uint8_t remote = commRemote();
+  if (remote && !p.waiting && !p.link.service && !p.confirm) {
+    Touch_DiscardPending();
+    if (remote <= 7) {
+      deskbotUiSwitchScreen(DeskScreen(remote - 1));
+    } else {
+      deskbotUiSwitchScreen(DeskScreen::BRIDGE);
+      if (remote == 8) warp();
+      else lcarsSetAlert(remote == 9 ? AlertState::RED_ALERT : AlertState::NORMAL);
+      reportState(gRuntime);
+    }
+    Serial.printf("REMOTE47 cmd=%u page=%u\n", unsigned(remote), unsigned(p.page));
+  }
   touch(now);
   // Screen switches timestamp lastInput inside touch(). Never subtract a newer
   // timestamp from the older loop start: even 1 ms looks like 49 days idle.

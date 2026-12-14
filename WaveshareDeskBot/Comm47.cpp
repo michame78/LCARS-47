@@ -5,6 +5,7 @@
 #include <esp_gatts_api.h>
 #include <esp_gatt_common_api.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <mbedtls/gcm.h>
 #include <mbedtls/sha256.h>
 #include <mqtt_client.h>
@@ -12,7 +13,8 @@
 namespace {
 struct Profile { uint8_t key[16]; uint8_t broker[4]; } profile{};
 struct Frame {uint8_t raw[44];uint8_t via;};
-QueueHandle_t inbox,updates;
+QueueHandle_t inbox,updates,remoteQueue;
+struct RemoteEvent { uint32_t at; uint8_t command; };
 CommState state;
 uint16_t serviceHandle,writeHandle;
 char topic[40],uri[48];
@@ -67,7 +69,18 @@ bool acceptFrame(const Frame& f){
   mbedtls_gcm_free(&g);if(!valid)return false;
   uint64_t stamp=0;for(int i=0;i<8;i++)stamp=stamp*256+msg[i];
   timeval tv;gettimeofday(&tv,nullptr);
-  return state.apply(stamp,msg+8,uint64_t(tv.tv_sec)*1000+tv.tv_usec/1000,millis(),f.via);
+  const uint64_t wall=uint64_t(tv.tv_sec)*1000+tv.tv_usec/1000;
+  if(msg[8]==0xf8){
+    // Do not accept a captured pre-reboot command during the freshness window.
+    if(!remoteQueue || esp_timer_get_time()<11000000)return false;
+    const uint8_t cmd=state.remote(stamp,msg+8,wall,f.via);
+    if(cmd){
+      RemoteEvent event{millis(),cmd};
+      xQueueSend(remoteQueue,&event,0);
+    }
+    return false; // never refresh notification expiry or trigger a burst
+  }
+  return state.apply(stamp,msg+8,wall,millis(),f.via);
 }
 bool privateIP(IPAddress a){return a[0]==10 || (a[0]==192&&a[1]==168) || (a[0]==172&&a[1]>=16&&a[1]<=31);}
 }
@@ -103,7 +116,12 @@ void commStart(WebServer& s,bool (*gate)()){
     esp_ble_gatt_set_local_mtu(128);esp_ble_gatts_app_register(47);
   }
 }
-void commInit(){updates=xQueueCreate(1,sizeof(CommState));inbox=xQueueCreate(8,sizeof(Frame));}
+uint8_t commRemote(){
+  RemoteEvent event{};
+  if(!remoteQueue || xQueueReceive(remoteQueue,&event,0)!=pdTRUE || millis()-event.at>750)return 0;
+  return event.command;
+}
+void commInit(){remoteQueue=xQueueCreate(4,sizeof(RemoteEvent));updates=xQueueCreate(1,sizeof(CommState));inbox=xQueueCreate(8,sizeof(Frame));}
 void commPoll(bool online){
   if(!state.enabled)return;
   static uint32_t retry=0;

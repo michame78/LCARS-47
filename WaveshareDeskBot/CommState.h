@@ -13,6 +13,14 @@ struct CommState {
     int k=step%n;for(int i=0;i<8;i++)if(counts[i] && !k--)return i;
     return -1;
   }
+  // Reserved range outside the 0..99 counters. Only after GCM authentication.
+  uint8_t remote(uint64_t ms,const uint8_t* v,uint64_t wall,uint8_t route){
+    if(route!=1 || wall<1700000000000ULL || ms<=stamp || ms<wall-5000 || ms>wall+5000)return 0;
+    if(v[0]!=0xf8 || v[1]!=0x47 || v[2]!=1 || v[3]<1 || v[3]>10)return 0;
+    if(v[4] || v[5] || v[6] || v[7])return 0;
+    stamp=ms;
+    return v[3];
+  }
   bool apply(uint64_t ms,const uint8_t* v,uint64_t wall,uint32_t now,uint8_t route){
     if(wall<1700000000000ULL || ms<=stamp || ms<wall-60000 || ms>wall+15000)return false;
     for(int i=0;i<8;i++)if(v[i]>99)return false;
@@ -25,3 +33,4 @@ struct CommState {
   }
 };
 bool commRead(CommState& out);
+uint8_t commRemote();
