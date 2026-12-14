@@ -4,6 +4,14 @@
 
 Výchozí stav je vypnuto. Displej nepotřebuje přihlašovací údaje k poště. Přenášejí se jen počty aktivních oznámení, nikoliv počet nepřečtených zpráv. Pracovní profil může přístup zakázat. V Androidu povol přístup k oznámením jen aplikaci, které důvěřuješ.
 
+## Přímo v aplikaci 1.1 (Android 10+)
+
+Na SYSTEM klepni na jas → SETUP. V aplikaci otevři **Palubní terminál / SETUP**, zadej kód z displeje a potvrď připojení k LCARS-Setup. Nezadávej sem heslo domácí sítě. Pro BLE stačí **Spárovat tento telefon** bez adresy brokeru. Aplikace uloží nový klíč do šifrovaného úložiště a zastaví předchozí přenos. Po restartu zapni přenos na hlavní obrazovce. Testovací snímek nepotřebuje přístup k oznámením.
+
+Terminál nabízí i stav, WARP+, ALERT, NORM, zprávu, úkoly, Wi-Fi, polohu a podepsané aktualizace .ota47. Změny párování, sítě či polohy a úspěšná aktualizace restartují desku. Pro další nastavení znovu otevři SETUP. Během aktualizace nezavírej aplikaci. HTTP požadavky směřují jen přes vyžádanou servisní Wi-Fi na 192.168.4.1. Na Androidu 8–9 použij web.
+
+## Alternativa přes web
+
 1. Zkontroluj čas v ASTRO. Pro kontrolu stáří dat musí souhlasit čas desky a telefonu. Na SYSTEM klepni na jas → SETUP a připoj telefon podle [návodu](ovladani.md).
 2. V místním terminálu na `http://192.168.4.1/` otevři COMM / Android. Pro BLE ponech pole prázdné. Volitelně zadej privátní IPv4 adresu lokálního MQTT brokeru. Při změně se vytvoří nový klíč a starý přestane fungovat.
 3. Zvol Spárovat. Zůstaň na stránce i po restartu. Přenes 32 hex znaků do aplikace v soukromí. Klíč nepatří do chatu, logu ani na GitHub. Zobrazení se po třech minutách smaže. Ztracený klíč nahraď novým. Vypnout COMM zruší klíč a restartuje desku.

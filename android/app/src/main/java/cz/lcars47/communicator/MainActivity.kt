@@ -87,12 +87,16 @@ class MainActivity : Activity() {
         setContentView(scroll)
 
         root.addView(header(getString(R.string.hdr_title), orange))
+        root.addView(button("Palubní terminál  /  SETUP", peach) {
+            keyInput.setText("")
+            startActivity(Intent(this, PanelActivity::class.java))
+        })
         root.addView(header(getString(R.string.sec_status), blue))
         statusView = label("", 14f); root.addView(statusView)
 
         root.addView(header(getString(R.string.sec_key), violet))
         keyIdView = label("", 14f); root.addView(keyIdView)
-        keyInput = edit(R.string.key_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        keyInput = edit(R.string.key_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         keyInput.filters = arrayOf(InputFilter.LengthFilter(32)); root.addView(keyInput)
         root.addView(button(getString(R.string.key_save), violet) { saveKey() })
 
@@ -136,7 +140,7 @@ class MainActivity : Activity() {
         showKeyId()
     }
 
-    override fun onResume() { super.onResume(); ui.post(poll) }
+    override fun onResume() { super.onResume(); showKeyId(); setChecked(bridgeSwitch, prefs.bridgeEnabled); ui.post(poll) }
     override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
 
     private fun showKeyId() {
