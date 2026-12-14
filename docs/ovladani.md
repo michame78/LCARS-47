@@ -21,7 +21,7 @@ Přejetím vlevo a vpravo přepínáš sedm stránek. Z Bridge se jedním tahem 
 3. V telefonu otevři **http://192.168.4.1/**. Stránka používá HTTP uvnitř této dočasné heslem chráněné sítě, nikoli HTTPS. Můžeš odeslat zprávu, přidat či smazat úkol, ovládat Warp a Alert nebo změnit Wi-Fi. Pro změnu místa vyplň město i obě souřadnice. Pro samotnou Wi-Fi nech město a souřadnice prázdné. Výsledek se zobrazí pod tlačítkem. Po ověření zápisu se deska restartuje.
 4. **CLOSE** nebo odchod ze stránky ukončí režim. Po pěti minutách se vypne automaticky. Na telefonu se vrať na svoji běžnou síť.
 
-Původní nechráněný web `lcars.local` už není dostupný. AI a HomeLab nejsou v této verzi aktivní. Palubní displej převádí češtinu na text bez diakritiky. Přijetí příkazu do fronty není potvrzení uložení; výsledek zkontroluj v obnoveném seznamu. Kapacita jsou čtyři úkoly, každý maximálně 47 bajtů v UTF-8. Zpráva může mít až 219 bajtů.
+Původní nechráněný web `lcars.local` už není dostupný. AI v této verzi není aktivní. Přehled domácího serveru najdeš v nabídce ENG → BASE. Palubní displej převádí češtinu na text bez diakritiky. Přijetí příkazu do fronty není potvrzení uložení; výsledek zkontroluj v obnoveném seznamu. Kapacita jsou čtyři úkoly, každý maximálně 47 bajtů v UTF-8. Zpráva může mít až 219 bajtů.
 ### SCAN – grafy
 Po skenu s výsledky se otevře graf. BLE: klepni na bod nebo na jméno pro další zařízení. Silnější signál je blíž středu, úhel je pouze grafický. Jde o výsledek posledního skenu. Wi-Fi: klepni na kanál pro počet přístupových bodů, nikoli míru rušení. LIST vrátí seznam, klepnutí na jeho nadpis obnoví graf. Pro nové měření zvol v seznamu WI-FI nebo BLE.
 ### ASTRO a noční režim
