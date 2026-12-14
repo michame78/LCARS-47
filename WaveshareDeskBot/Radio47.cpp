@@ -1,5 +1,6 @@
 #include "DeskBotWeb.h"
 #include <WiFi.h>
+#include "Comm47.h"
 #include <esp32-hal-bt.h>
 #include <esp_bt_main.h>
 #include <esp_gap_ble_api.h>
@@ -20,6 +21,7 @@ void record(const uint8_t* addr, const char* raw, int db, int quality){
   found.add(name,db,id,quality);
 }
 void gap(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t* p){
+  commGap(event);
   if(!listening.load()) return;
   if(event==ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT){
     if(p->scan_param_cmpl.status==ESP_BT_STATUS_SUCCESS && esp_ble_gap_start_scanning(5)==ESP_OK)return;
@@ -37,12 +39,17 @@ void gap(esp_gap_ble_cb_event_t event,esp_ble_gap_cb_param_t* p){
   }else return;
   found.failed=true;listening=false;xSemaphoreGive(done);
 }
-bool bleScan(){
+bool startRadio(){
+  if(fault)return false;
   if(!initialized){
     if(!btStart() || esp_bluedroid_init()!=ESP_OK || esp_bluedroid_enable()!=ESP_OK ||
        esp_ble_gap_register_callback(gap)!=ESP_OK){fault=true;return false;}
     initialized=true;
   }
+  return true;
+}
+bool bleScan(){
+  if(!startRadio())return false;
   static esp_ble_scan_params_t params{};
   params.scan_type=BLE_SCAN_TYPE_ACTIVE;
   params.scan_interval=0x80;params.scan_window=0x40;
@@ -53,6 +60,7 @@ bool bleScan(){
   listening=false;fault=true;esp_ble_gap_stop_scanning();return false;
 }
 }
+bool radioStart(){return startRadio();}
 void radioInit(){
   jobs=xQueueCreate(1,sizeof(bool));results=xQueueCreate(1,sizeof(RadioList));done=xSemaphoreCreateBinary();
 }

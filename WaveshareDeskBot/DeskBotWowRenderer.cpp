@@ -111,6 +111,22 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
   A=palette.amber;L=palette.lilac;B=palette.blue;C=palette.cyan;P=palette.peach;
   f = fb;
   memset(f, 0, 480 * 480 * 2);
+  const uint16_t colors47[]={0x27ea,0xfd20,0xab9f,0xfaea,0x459f,0x07ff,0xffff,0xffe0};
+  const char* apps47[]={"WHATSAPP","OUTLOOK","TEAMS","GMAIL","MESSENGER","TELEGRAM","PHONE","CALENDAR"};
+  const auto& comm=p.comm;
+  int app=comm.pick(now/2400);
+  if(p.overlay==6){
+    arc(225,-172,-65,A);arc(225,-60,46,L);arc(225,51,183,B);
+    label(240,78,"COMM CENTER",3,A,290);
+    label(240,114,!comm.enabled?"SETUP / ANDROID":!p.clock?"CHECK CLOCK":comm.via==1?"BLE / ACTIVE":comm.via==2?"MQTT / ACTIVE":"WAITING FOR PHONE",0,C,290);
+    for(int i=0;i<8;i++){
+      int x=i%2?327:153,y=163+(i/2)*53;
+      char buf[28];snprintf(buf,sizeof buf,"%s  %u",apps47[i],unsigned(comm.counts[i]));
+      fillRoundRect(f,x-81,y-21,162,42,19,comm.counts[i]?colors47[i]:0x18e4);
+      label(x,y,buf,0,comm.counts[i]?0:P,150);
+    }
+    key(165,361,150,51,"BACK",L);return;
+  }
   if(p.overlay==3){
     const bool dim=p.clock && gConfig.nightDim && (p.local.tm_hour>=22 || p.local.tm_hour<6);
     const auto primary=dim?LCARS_AMBER:P,secondary=dim?scale565(LCARS_AMBER,150):L;
@@ -131,6 +147,7 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
       bool passed=p.clock && i<=p.local.tm_sec;
       arc(221,i*6-90,i*6-85.8f,passed?(dim?LCARS_AMBER:C):0x2925,i%5?5:13);
     }
+    if(!p.impact && gRuntime.alertState!=AlertState::RED_ALERT)for(int i=0;i<8;i++)if(comm.counts[i])arc(234,-90+i*45,-51+i*45,dim?scale565(colors47[i],95):colors47[i],6);
     label(240,87,dim?"NIGHT WATCH":"STARFLEET / 47",1,secondary,240);
     if(p.clock)strftime(line,sizeof(line),"%H:%M",&p.local);
     label(240,192,line,6,primary,362,2);
@@ -221,7 +238,7 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
     label(240,276,line,1,B,330);
     unsigned t=p.uptimeSeconds;
     snprintf(line,sizeof(line),"UP  %02u:%02u:%02u",t/3600,t/60%60,t%60);
-    label(240,320,line,2,P,300);
+    key(137,298,206,45,"COMM",C);
     key(99,355,136,57,"MENU",A);
     key(245,355,136,57,"BASE",L);
     return;
@@ -306,21 +323,32 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
   if (p.page == 0) {
     if (p.mode == 0) {
       fillRoundRect(f, 185, 115, 110, 184, 32, 0x08a4);
+      const bool incoming=app>=0 && !red && !yellow;
+      const bool quiet=gConfig.nightDim && p.clock && (p.local.tm_hour>=22 || p.local.tm_hour<6);
+      float period=now-comm.burst<5000 && !quiet ? 1000.f : 3200.f;
+      int intensity=quiet?115:185+int(66*sinf((now%uint32_t(period))*2*PI_F/period));
+      uint16_t plasma=red?R:yellow?A:incoming?scale565(colors47[app],intensity):C;
       int phase = (now / (310 - 24 * r.warpFactor)) % 5;
       for (int j = 0; j < 15; j++) {
         int dist = abs(7 - j), k = (dist + phase) % 5;
         fillRoundRect(f, 200 + dist * 2, 128 + 11 * j, 80 - dist * 4, 7, 3,
-                      scale565(C, 245 - k * 41));
+                      scale565(plasma, 245 - k * 41));
       }
-      fillRoundRect(f, 187, 193, 106, 29, 14, C);
+      fillRoundRect(f, 187, 193, 106, 29, 14, plasma);
       fillRoundRect(f, 196, 202, 88, 11, 5, 0xffff);
       label(131, 171, "WARP", 1, L, 95);
       snprintf(txt, sizeof(txt), "%u", r.warpFactor);
       label(131, 222, txt, 4, A, 90, 2);
+      if(incoming){
+        label(350,171,"COMM",1,L,95);
+        snprintf(txt,sizeof txt,"%d",comm.sum());label(350,216,txt,4,colors47[app],100);
+        label(350,256,comm.via==1?"BLE":"MQTT",0,B,88);
+      }else{
       label(350, 171, "LINK", 1, L, 90);
       label(350, 215, p.link.online ? "OK" : "OFF", 4, p.link.online ? P : R,
             96);
       label(350, 256, "WI-FI", 0, B, 88);
+      }
     } else if (p.mode == 1) {
       if (good)
         snprintf(txt, sizeof(txt), "%.1f C / %s", w.tempC, w.descAscii);
@@ -514,7 +542,7 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
                unsigned(ESP.getFreePsram() / 1024));
       label(240, 260, txt, 1, C);
       pair("BACK", p.waiting ? "WAIT" : "SETUP");
-      strcpy(footer, "LCARS R3");
+      strcpy(footer, "LCARS R4");
     } else {
       key(137,127,206,45,"STYLE / DESK",L);
       key(143,263,194,41,gConfig.nightDim?"NIGHT ON":"NIGHT OFF",gConfig.nightDim?B:L);
@@ -527,6 +555,7 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
       strcpy(footer, "TAP / INFO");
     }
   }
+  if(p.page==0 && app>=0 && !red && !yellow)snprintf(footer,sizeof footer,"%s / %u",apps47[app],unsigned(comm.counts[app]));
   if (r.timerRunning && p.page != 3)
     snprintf(footer, sizeof(footer), "OPS %s", timer);
   if (r.messageUnread && p.page != 4) strcpy(footer, "NEW LOG");

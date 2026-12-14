@@ -13,6 +13,7 @@
 #include "RtcPcf85063.h"
 #include "WeatherCA.h"
 #include "Ota47.h"
+#include "Comm47.h"
 namespace {
 QueueHandle_t links, requests, commands, snapshots;
 DeskBotConfig net;
@@ -101,7 +102,7 @@ bool weather() {
 const char page[] PROGMEM =
     R"WEB(<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>LCARS 47</title>
 <style>body{background:black;color:#fc9;font:18px Arial;max-width:510px;margin:6vh auto;padding:14px}button,input{padding:13px;border:0;border-radius:22px;margin:5px;font:inherit;max-width:85%}button{background:#f90}input{background:#ddd}h2{color:#c9c}#info{white-space:pre-wrap}</style>
-<h2>LCARS 47 / SERVIS</h2>Dočasná místní síť • po 5 minutách se vypne.<p id=info></p><button onclick="send('warp')">WARP +</button><button onclick="send('alert')">ALERT</button><button onclick="send('normal')">NORM</button><p><input id=bodyText placeholder="Text zprávy nebo úkolu"><button onclick="send('message')">Zpráva</button><button onclick="send('add')">Přidat úkol</button></p><div id=tasks></div><p id=result></p><details><summary>Aktualizace firmwaru (podepsaný .ota47)</summary><p>Jen balíček podepsaný offline. Po úspěchu se zařízení restartuje. Nevypínej ho.</p><input id=otaFile type=file accept=.ota47><button id=otaBtn onclick=ota()>Nahrát a ověřit</button><p id=otaOut role=status aria-live=polite></p></details><details><summary>Nastavení sítě a počasí</summary><p>Pro změnu Wi-Fi zadej název i heslo. Pro zachování sítě nech obě pole prázdná.</p><input id=ssid placeholder=SSID maxlength=32><input id=pass type=password autocomplete=new-password placeholder=Heslo><p>Počasí je volitelné. Vyplň město i obě souřadnice, nebo nech všechna tři pole prázdná.</p><input id=city placeholder=Město><input id=lat inputmode=decimal placeholder="Šířka"><input id=lon inputmode=decimal placeholder="Délka"><button id=save onclick="send('config')">Uložit a restartovat</button><p id=feedback role=status aria-live=polite></p></details>
+<h2>LCARS 47 / SERVIS</h2>Dočasná místní síť • po 5 minutách se vypne.<p id=info></p><button onclick="send('warp')">WARP +</button><button onclick="send('alert')">ALERT</button><button onclick="send('normal')">NORM</button><p><input id=bodyText placeholder="Text zprávy nebo úkolu"><button onclick="send('message')">Zpráva</button><button onclick="send('add')">Přidat úkol</button></p><div id=tasks></div><p id=result></p><details><summary>COMM / Android</summary><p>Nový klíč zruší předchozí párování. Zkopíruj ho do aplikace. Po restartu ho nelze znovu zobrazit. MQTT je volitelný, bez hesla na portu 1883, jen pro důvěryhodnou domácí síť.</p><input id=broker placeholder="Volitelná místní IPv4 MQTT"><button onclick="pairPhone(false)">Spárovat / změnit klíč</button><button onclick="pairPhone(true)">Vypnout COMM</button><p id=pairOut style="overflow-wrap:anywhere;user-select:all"></p></details><details><summary>Aktualizace firmwaru (podepsaný .ota47)</summary><p>Jen balíček podepsaný offline. Po úspěchu se zařízení restartuje. Nevypínej ho.</p><input id=otaFile type=file accept=.ota47><button id=otaBtn onclick=ota()>Nahrát a ověřit</button><p id=otaOut role=status aria-live=polite></p></details><details><summary>Nastavení sítě a počasí</summary><p>Pro změnu Wi-Fi zadej název i heslo. Pro zachování sítě nech obě pole prázdná.</p><input id=ssid placeholder=SSID maxlength=32><input id=pass type=password autocomplete=new-password placeholder=Heslo><p>Počasí je volitelné. Vyplň město i obě souřadnice, nebo nech všechna tři pole prázdná.</p><input id=city placeholder=Město><input id=lat inputmode=decimal placeholder="Šířka"><input id=lon inputmode=decimal placeholder="Délka"><button id=save onclick="send('config')">Uložit a restartovat</button><p id=feedback role=status aria-live=polite></p></details>
 <script>const el=id=>document.getElementById(id);async function refresh(){try{const r=await fetch('/status',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();el('info').textContent='WARP '+j.warp+' / '+j.city;el('tasks').replaceChildren();j.tasks.forEach((t,i)=>{let b=document.createElement('button');b.textContent=(t.done?'✓ ':'○ ')+t.text;b.onclick=()=>send('toggle',i);let x=document.createElement('button');x.textContent='Smazat';x.onclick=()=>{if(confirm(t.text))send('del',i)};el('tasks').append(b,x,document.createElement('br'))})}catch{el('info').textContent='Spojení přerušeno'}}let restarting=false;
 function report(text){
   const out=el('feedback');out.textContent=text;
@@ -147,6 +148,15 @@ async function send(op,value=0){
   finally{clearTimeout(timeout);if(config&&!restarting)save.disabled=false}
 }
 refresh();const poll=setInterval(refresh,4500);
+async function pairPhone(off){
+ if(!confirm('Zrušit starý klíč a restartovat displej?'))return;
+ const out=el('pairOut');out.textContent='Ukládám…';
+ try{
+  const r=await fetch('/comm',{method:'POST',headers:{'X-LCARS':'47','Content-Type':'text/plain'},body:off?'off':'pair:'+el('broker').value.trim(),signal:AbortSignal.timeout(10000)});
+  const s=await r.text();if(!r.ok){out.textContent=s;return}
+  clearInterval(poll);out.textContent=s;setTimeout(()=>out.textContent='',180000);
+ }catch{out.textContent='Nepotvrzeno. Otevři znovu SETUP a vytvoř nový klíč.'}
+}
 async function ota(){
   const f=el('otaFile').files[0],out=el('otaOut'),b=el('otaBtn');
   if(b.disabled)return;
@@ -309,6 +319,7 @@ void run(void*) {
     lastReason.store(info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   station();
+  commStart(server,[]{return allowed() && !uxQueueMessagesWaiting(requests) && server.header("X-LCARS")=="47";});
   sntp_set_time_sync_notification_cb([](struct timeval*) { synced = true; });
   uint32_t last = 0, rtcTry = 0, period = 0;
   bool pending = false;
@@ -320,6 +331,7 @@ void run(void*) {
       else if (linkState.service)
         station();
     }
+    commPoll(!linkState.service && WiFi.status()==WL_CONNECTED);
     radioPoll(linkState.service);
     uint32_t t = millis();
     if (linkState.service) {
@@ -368,6 +380,7 @@ void run(void*) {
 }
 }  // namespace
 void deskbotNetStart() {
+  commInit();
   radioInit();
   net = gConfig;
   links = xQueueCreate(1, sizeof(LinkState));

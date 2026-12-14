@@ -129,7 +129,9 @@ void tap(int x, int y, uint32_t now) {
   auto& r = gRuntime;
   dirty = true;
   buzzerPlay(RobotSound::TAP);
+  if(p.overlay==6){p.overlay=0;return;}
   if(p.overlay==2){
+    if(y>=294 && y<346){p.overlay=6;return;}
     if(y>=345 && y<425 && x>=240){p.overlay=4;baseRequest();}
     else p.overlay=1;
     return;
@@ -152,6 +154,7 @@ void tap(int x, int y, uint32_t now) {
   }
   switch (p.page) {
     case 0:
+      if(p.mode==0 && x>=300 && x<404 && y>=132 && y<290 && p.comm.enabled){p.overlay=6;break;}
       if (k == 0) {
         deskbotUiSwitchScreen(DeskScreen::TRICORDER);
         buzzerPlay(RobotSound::TRICORDER);
@@ -344,11 +347,12 @@ void deskbotUiInit() {
   lastClock = lastInput - 1100;
   // Check all page render paths in the inactive buffer before starting the
   // network.
-  for (int i = 0; i < 19; i++) {
+  for (int i = 0; i < 20; i++) {
     p.overlay=(i==7||i==8)?i-6:0;
     p.page=i<7?i:(i>=9?6:0);
     // Exercise both plots only in the inactive test buffer, never publish fixtures.
-    if(i>=17){p.page=1;p.overlay=0;p.part=i-16;p.fresh=true;}
+    if(i==19){p.overlay=6;p.page=0;}
+    else if(i>=17){p.page=1;p.overlay=0;p.part=i-16;p.fresh=true;}
     else if(i>=15){p.overlay=i-11;p.page=0;}
     else if(i==14){p.overlay=3;p.page=0;}
     else if(i>=11){p.page=2;p.plot=false;p.forecast=i-8;}
@@ -387,7 +391,7 @@ void deskbotUiInit() {
   timerCheck = timerCheck && !r.timerRunning && !activeCycle &&
                r.timerRemainingSec == original;
   r=saved; activeCycle=false; p.confirm=false; partial=0;
-  p.bringup=(pageMask==((1u<<19)-1)?1u:0u)|(timerCheck?2u:0u)|
+  p.bringup=(pageMask==((1u<<20)-1)?1u:0u)|(timerCheck?2u:0u)|
             (r.imuReady?4u:0u)|(r.rtcReady?8u:0u);
   lastInput=millis();
 }
@@ -412,6 +416,8 @@ void deskbotUiSwitchScreen(DeskScreen screen) {
 DeskScreen deskbotUiGetScreen() { return DeskScreen(p.page); }
 void deskbotUiLoop() {
   uint32_t now = millis();
+  if(commRead(p.comm))dirty=true;
+  if(p.comm.expire(now))dirty=true;
   static int bootStage=0;
   if(bootStage<8){
     auto* back=(uint16_t*)buffers[1-front];
@@ -486,7 +492,7 @@ void deskbotUiLoop() {
     auto t = Touch_GetDiagnostics();
     auto app = esp_app_get_description();
     Serial.printf(
-        "LCARS47 R3 %02x%02x%02x%02x ms=%lu frames=%lu lcdErr=%lu touch=%lu "
+        "LCARS47 R4 %02x%02x%02x%02x ms=%lu frames=%lu lcdErr=%lu touch=%lu "
         "ioErr=%lu imu=%d rtc=%d wifi=%d weather=%d heap=%u stack=%u boot=%u netStack=%u audioStack=%u touchStack=%u air=%d sun=%d\n",
         app->app_elf_sha256[0], app->app_elf_sha256[1], app->app_elf_sha256[2],
         app->app_elf_sha256[3], (unsigned long)now, (unsigned long)frames,
@@ -494,6 +500,6 @@ void deskbotUiLoop() {
         (unsigned long)t.errors, p.fresh, gRuntime.rtcReady, p.link.online,
         p.link.weather.valid, ESP.getFreeHeap(),
         unsigned(uxTaskGetStackHighWaterMark(nullptr)),
-        pageMask + (timerCheck ? 524288 : 0), netStack(), audioStack(), touchStack(),p.link.weather.humidity>=0 && p.link.weather.wind>=0 && p.link.weather.hasFeels && p.link.weather.rain>=0,p.link.weather.sunDate[0]!=0);
+        pageMask + (timerCheck ? 1048576 : 0), netStack(), audioStack(), touchStack(),p.link.weather.humidity>=0 && p.link.weather.wind>=0 && p.link.weather.hasFeels && p.link.weather.rain>=0,p.link.weather.sunDate[0]!=0);
   }
 }

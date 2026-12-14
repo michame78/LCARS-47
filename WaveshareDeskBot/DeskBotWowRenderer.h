@@ -4,7 +4,9 @@
 
 #include "DeskBotWeb.h"
 #include "ImuQmi8658.h"
+#include "CommState.h"
 struct Panel {
+  CommState comm;
   Base47 base;
   Motion47 motion;
   float zeroRight=0,zeroDown=0;

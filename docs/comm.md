@@ -1,0 +1,18 @@
+# R4 · COMM CENTER (vývojová verze)
+
+![Ukázkové počty ze simulace R4](images/r4.png)
+
+Výchozí stav je vypnuto. Displej nepotřebuje přihlašovací údaje k poště. Přenášejí se jen počty aktivních oznámení, nikoliv počet nepřečtených zpráv. Pracovní profil může přístup zakázat. V Androidu povol přístup k oznámením jen aplikaci, které důvěřuješ.
+
+1. Zkontroluj čas v ASTRO. Pro kontrolu stáří dat musí souhlasit čas desky a telefonu. Na SYSTEM klepni na jas → SETUP a připoj telefon podle [návodu](ovladani.md).
+2. V místním terminálu na `http://192.168.4.1/` otevři COMM / Android. Pro BLE ponech pole prázdné. Volitelně zadej privátní IPv4 adresu lokálního MQTT brokeru. Při změně se vytvoří nový klíč a starý přestane fungovat.
+3. Zvol Spárovat. Zůstaň na stránce i po restartu. Přenes 32 hex znaků do aplikace v soukromí. Klíč nepatří do chatu, logu ani na GitHub. Zobrazení se po třech minutách smaže. Ztracený klíč nahraď novým. Vypnout COMM zruší klíč a restartuje desku.
+4. Z můstku klepni na pravý údaj COMM nebo přejeď nahoru → ENG → COMM. Přehled ukazuje poslední přijatou cestu, nikoli stav párování systému Android. Při 95 sekundách bez nových dat se údaje skryjí. Klepnutí zavře přehled, oznámení se mažou v telefonu.
+
+## Přenos
+
+`LCARS47` nabízí službu `47ca0001-1747-4000-8000-000000000047`, charakteristiku `47ca0002-1747-4000-8000-000000000047`, zápis s odpovědí při MTU ≥ 47. GATT odpověď potvrzuje jen zařazení do fronty. Ochranu zajišťuje AES-128-GCM na úrovni aplikace, ne systémový Bluetooth bond. NVS není šifrovaná proti fyzickému čtení. Servisní AP používá HTTP uvnitř dočasné Wi-Fi chráněné heslem.
+
+MQTT: `lcars47/<id>/phone`, id = prvních 8 malých hex číslic SHA-256 z 16 bajtů klíče, QoS 0 bez retain. Displej používá port 1883 bez přihlašovacích údajů. Obsah je šifrovaný, názvy témat a časování nikoli. Pouze pro důvěryhodnou síť s vyhrazeným omezeným přístupem. Nepovoluj anonymní přístup na hlavním brokeru. Bez vhodného brokeru používej BLE.
+
+44 bajtů: nonce 12 | šifrovaná data 16 | tag 16, bez AAD. Zpráva obsahuje epochu v ms (uint64 big endian) a osm počtů 0–99: WhatsApp, Outlook, Teams, Gmail, Messenger, Telegram, Telefon, Kalendář. Obě cesty sdílejí poslední časovou značku v RAM. Po restartu chrání proti opakování pouze časové okno −60 až +15 s. Opakované nebo starší snímky během běhu nezvyšují počty. Bez BLE a bez MQTT stav vyprší. Pro Home Assistant je nutné samostatné napojení, nejde o obecný přijímač MQTT příkazů.
