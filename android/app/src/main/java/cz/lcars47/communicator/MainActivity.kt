@@ -1,0 +1,220 @@
+package cz.lcars47.communicator
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
+
+class MainActivity : Activity() {
+    private val orange = 0xFFFF9900.toInt(); private val peach = 0xFFFFCC99.toInt(); private val violet = 0xFFCC99CC.toInt()
+    private val blue = 0xFF9999CC.toInt(); private val red = 0xFFCC6666.toInt()
+
+    private lateinit var prefs: Prefs
+    private lateinit var secrets: SecretStore
+    private val ui = Handler(Looper.getMainLooper())
+    private lateinit var statusView: TextView
+    private lateinit var keyIdView: TextView
+    private lateinit var keyInput: EditText
+    private lateinit var notifSwitch: Switch
+    private lateinit var bridgeSwitch: Switch
+    private lateinit var mqttEnable: Switch
+    private lateinit var mqttTls: Switch
+    private lateinit var mqttHost: EditText
+    private lateinit var mqttPort: EditText
+    private lateinit var mqttUser: EditText
+    private lateinit var mqttPass: EditText
+    private val appSwitches = HashMap<AppSlot, Switch>()
+    private var binding = false
+    private val poll = object : Runnable { override fun run() { refreshStatus(); ui.postDelayed(this, 1000) } }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun pill(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(22).toFloat() }
+    private fun lp(top: Int = 8) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).also { it.topMargin = dp(top) }
+
+    private fun header(t: String, color: Int) = TextView(this).apply {
+        text = t; setTextColor(Color.BLACK); typeface = Typeface.DEFAULT_BOLD; textSize = 16f
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(6), dp(16), dp(6)); background = pill(color); layoutParams = lp(18)
+    }
+    private fun label(t: String, size: Float = 14f, color: Int = peach) = TextView(this).apply { text = t; setTextColor(color); textSize = size; layoutParams = lp(6) }
+    private fun button(t: String, color: Int, onClick: () -> Unit) = Button(this).apply {
+        text = t; setTextColor(Color.BLACK); background = pill(color); layoutParams = lp(8); setOnClickListener { onClick() }
+    }
+    private fun edit(hintText: Int, type: Int) = EditText(this).apply {
+        setHint(hintText); setHintTextColor(0xFF886644.toInt()); setTextColor(peach); inputType = type; maxLines = 1; layoutParams = lp(4)
+    }
+    private fun sw(t: String, checked: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
+        text = t; setTextColor(peach); isChecked = checked; layoutParams = lp(6)
+        setOnCheckedChangeListener { _, c -> if (!binding) onChange(c) }
+    }
+    private fun setChecked(s: Switch, v: Boolean) { binding = true; s.isChecked = v; binding = false }
+    private fun toast(r: Int, vararg a: Any) = Toast.makeText(this, getString(r, *a), Toast.LENGTH_LONG).show()
+
+    private fun appLabel(s: AppSlot) = when (s) {
+        AppSlot.WHATSAPP -> R.string.app_whatsapp; AppSlot.OUTLOOK -> R.string.app_outlook; AppSlot.TEAMS -> R.string.app_teams
+        AppSlot.GMAIL -> R.string.app_gmail; AppSlot.MESSENGER -> R.string.app_messenger; AppSlot.TELEGRAM -> R.string.app_telegram
+        AppSlot.PHONE -> R.string.app_phone; AppSlot.CALENDAR -> R.string.app_calendar
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE) // no screenshots of key entry
+        prefs = Prefs(this); secrets = SecretStore(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(24)) }
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(root) }
+        setContentView(scroll)
+
+        root.addView(header(getString(R.string.hdr_title), orange))
+        root.addView(header(getString(R.string.sec_status), blue))
+        statusView = label("", 14f); root.addView(statusView)
+
+        root.addView(header(getString(R.string.sec_key), violet))
+        keyIdView = label("", 14f); root.addView(keyIdView)
+        keyInput = edit(R.string.key_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        keyInput.filters = arrayOf(InputFilter.LengthFilter(32)); root.addView(keyInput)
+        root.addView(button(getString(R.string.key_save), violet) { saveKey() })
+
+        root.addView(header(getString(R.string.sec_notif), orange))
+        root.addView(label(getString(R.string.privacy_note), 12f))
+        notifSwitch = sw(getString(R.string.notif_optin), prefs.notifOptIn) { on -> onNotifToggle(on) }; root.addView(notifSwitch)
+        root.addView(button(getString(R.string.notif_open_settings), blue) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        root.addView(label(getString(R.string.apps_hint)))
+        for (s in AppSlot.entries) {
+            val x = sw(getString(appLabel(s)), prefs.isAllowed(s)) { on ->
+                prefs.setAllowed(s, on); CountStore.setAllowed(prefs.allowedSlots()); CountListener.refreshNow()
+            }
+            appSwitches[s] = x; root.addView(x)
+        }
+
+        root.addView(header(getString(R.string.sec_bridge), blue))
+        bridgeSwitch = sw(getString(R.string.bridge_switch), prefs.bridgeEnabled) { on -> onBridgeToggle(on) }; root.addView(bridgeSwitch)
+
+        root.addView(header(getString(R.string.sec_mqtt), violet))
+        root.addView(label(getString(R.string.mqtt_note), 12f))
+        mqttEnable = sw(getString(R.string.mqtt_enable), prefs.mqttEnabled) { on -> prefs.mqttEnabled = on; reloadIfRunning() }; root.addView(mqttEnable)
+        mqttHost = edit(R.string.mqtt_host_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); mqttHost.setText(prefs.mqttHost); root.addView(mqttHost)
+        mqttPort = edit(R.string.mqtt_port_hint, InputType.TYPE_CLASS_NUMBER); mqttPort.setText(prefs.mqttPort.toString()); root.addView(mqttPort)
+        mqttTls = sw(getString(R.string.mqtt_tls), prefs.mqttTls) { }; root.addView(mqttTls)
+        mqttUser = edit(R.string.mqtt_user_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); mqttUser.setText(prefs.mqttUser); root.addView(mqttUser)
+        mqttPass = edit(R.string.mqtt_pass_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        if (secrets.has(SecretStore.MQTT_PASS)) mqttPass.setHint(R.string.mqtt_pass_stored)
+        root.addView(mqttPass)
+        root.addView(button(getString(R.string.mqtt_save), violet) { saveMqtt() })
+
+        root.addView(header(getString(R.string.sec_test), orange))
+        root.addView(button(getString(R.string.test_button), orange) {
+            if (!prefs.bridgeEnabled) toast(R.string.test_need_bridge) else { BridgeService.test(this); toast(R.string.test_sent) }
+        })
+
+        root.addView(header(getString(R.string.sec_data), red))
+        root.addView(button(getString(R.string.wipe_button), red) {
+            AlertDialog.Builder(this).setMessage(R.string.wipe_confirm)
+                .setPositiveButton(R.string.allow) { _, _ -> wipe() }.setNegativeButton(R.string.cancel, null).show()
+        })
+        showKeyId()
+    }
+
+    override fun onResume() { super.onResume(); ui.post(poll) }
+    override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
+
+    private fun showKeyId() {
+        val k = secrets.get(SecretStore.KEY)?.let { KeyUtil.parse(it) }
+        keyIdView.text = if (k == null) getString(R.string.key_none) else getString(R.string.key_id, KeyUtil.id(k))
+        k?.fill(0)
+    }
+
+    private fun saveKey() {
+        val key = KeyUtil.parse(keyInput.text.toString())
+        if (key == null) { toast(R.string.key_invalid); return }
+        if (secrets.put(SecretStore.KEY, key.toHex())) {
+            keyInput.setText(""); showKeyId(); toast(R.string.key_saved, KeyUtil.id(key)); reloadIfRunning()
+        } else toast(R.string.key_failed)
+        key.fill(0)
+    }
+
+    private fun reloadIfRunning() { if (prefs.bridgeEnabled && BridgeStatus.running) BridgeService.start(this) }
+
+    private fun saveMqtt() {
+        val host = mqttHost.text.toString().trim(); val user = mqttUser.text.toString().trim()
+        val newPass = mqttPass.text.toString()
+        val port = mqttPort.text.toString().toIntOrNull()?.takeIf { it in 1..65535 } ?: (if (mqttTls.isChecked) 8883 else 1883)
+        val havePass = newPass.isNotEmpty() || secrets.has(SecretStore.MQTT_PASS)
+        if (!MqttPolicy.isLocalHost(host)) { toast(R.string.mqtt_err_host); return }
+        if (!MqttPolicy.credentialsOk(mqttTls.isChecked, user, if (havePass) "x" else "")) { toast(R.string.mqtt_err_cred); return }
+        prefs.mqttHost = host; prefs.mqttPort = port; prefs.mqttTls = mqttTls.isChecked; prefs.mqttUser = user
+        if (newPass.isNotEmpty()) { secrets.put(SecretStore.MQTT_PASS, newPass); mqttPass.setText(""); mqttPass.setHint(R.string.mqtt_pass_stored) }
+        mqttPort.setText(port.toString()); toast(R.string.mqtt_saved); reloadIfRunning()
+    }
+
+    private fun onNotifToggle(on: Boolean) {
+        if (!on) {
+            prefs.notifOptIn = false; CountStore.clear(); CountListener.refreshNow(); toast(R.string.notif_off_done); return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.notif_explain_title).setMessage(R.string.notif_explain)
+            .setPositiveButton(R.string.allow) { _, _ ->
+                prefs.notifOptIn = true; CountListener.refreshNow(); startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            .setNegativeButton(R.string.cancel) { _, _ -> setChecked(notifSwitch, false) }
+            .setOnCancelListener { setChecked(notifSwitch, false) }.show()
+    }
+
+    private fun onBridgeToggle(on: Boolean) {
+        if (!on) { prefs.bridgeEnabled = false; BridgeService.stop(this); return }
+        if (!secrets.has(SecretStore.KEY)) { toast(R.string.bridge_need_key); setChecked(bridgeSwitch, false); return }
+        val req = Perms.toRequest(this)
+        if (req.isNotEmpty()) requestPermissions(req.toTypedArray(), 1) else enableBridge()
+    }
+
+    private fun enableBridge() { prefs.bridgeEnabled = true; BridgeService.start(this) }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (Perms.missingBle(this).isEmpty()) enableBridge() else { toast(R.string.bridge_perm_denied); setChecked(bridgeSwitch, false) }
+    }
+
+    private fun wipe() {
+        BridgeService.stop(this); prefs.clearAll(); secrets.clearAll()
+        CountStore.setAllowed(emptySet()); CountStore.clear(); CountListener.refreshNow(); recreate()
+    }
+
+    private fun refreshStatus() {
+        val sb = StringBuilder()
+        sb.append(getString(if (prefs.bridgeEnabled) R.string.st_bridge_on else R.string.st_bridge_off)).append('\n')
+        val ble = getString(when (BridgeStatus.ble) {
+            BleLink.State.STOPPED -> R.string.ble_stopped; BleLink.State.BT_OFF -> R.string.ble_bt_off; BleLink.State.SCANNING -> R.string.ble_scanning
+            BleLink.State.CONNECTING -> R.string.ble_connecting; BleLink.State.READY -> R.string.ble_ready
+            BleLink.State.MTU_LOW -> R.string.ble_mtu_low; BleLink.State.FAILED -> R.string.ble_failed })
+        sb.append(getString(R.string.st_ble, ble)).append('\n')
+        val tr = { t: Int -> getString(if (t == 2) R.string.transport_mqtt else R.string.transport_ble) }
+        if (BridgeStatus.lastOkAt == 0L) sb.append(getString(R.string.st_never)) else
+            sb.append(getString(R.string.st_last, DateFormat.getTimeInstance().format(Date(BridgeStatus.lastOkAt)), tr(BridgeStatus.lastTransport)))
+        if (BridgeStatus.lastFailTransport != 0) sb.append('\n').append(getString(R.string.st_last_fail, tr(BridgeStatus.lastFailTransport)))
+        if (BridgeStatus.errorRes != 0) sb.append('\n').append(getString(BridgeStatus.errorRes))
+        sb.append('\n').append(getString(R.string.st_counts, CountStore.snapshot().joinToString(" "))).append('\n')
+        val granted = getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this, CountListener::class.java))
+        sb.append(getString(if (granted) R.string.st_listener_ok else R.string.st_listener_no))
+        statusView.text = sb.toString()
+    }
+}
