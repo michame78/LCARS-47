@@ -97,3 +97,17 @@ object LcarsCodec {
         } catch (e: GeneralSecurityException) { null }
     }
 }
+
+object RemoteCommandCodec {
+    fun plaintext(timestampMs: Long, command: Int): ByteArray {
+        require(timestampMs >= 0 && command in 1..10)
+        return ByteBuffer.allocate(Lcars.PLAIN_SIZE).putLong(timestampMs)
+            .put(byteArrayOf(0xF8.toByte(), 0x47, 1, command.toByte(), 0, 0, 0, 0)).array()
+    }
+    fun encode(key: ByteArray, timestampMs: Long, command: Int, nonce: ByteArray = LcarsCodec.randomNonce()): ByteArray {
+        require(key.size == 16 && nonce.size == Lcars.NONCE_SIZE)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        return nonce + cipher.doFinal(plaintext(timestampMs, command))
+    }
+}

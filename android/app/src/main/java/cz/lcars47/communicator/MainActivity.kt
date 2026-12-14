@@ -91,6 +91,7 @@ class MainActivity : Activity() {
             keyInput.setText("")
             startActivity(Intent(this, PanelActivity::class.java))
         })
+        root.addView(button("Dálkové ovládání", orange) { showRemoteDialog() })
         root.addView(header(getString(R.string.sec_status), blue))
         statusView = label("", 14f); root.addView(statusView)
 
@@ -138,9 +139,22 @@ class MainActivity : Activity() {
                 .setPositiveButton(R.string.allow) { _, _ -> wipe() }.setNegativeButton(R.string.cancel, null).show()
         })
         showKeyId()
+        // Updating the APK stops the service, but preserves the user's opt-in.
+        if (prefs.bridgeEnabled && !BridgeStatus.running && secrets.has(SecretStore.KEY) && Perms.missingBle(this).isEmpty()) {
+            BridgeService.start(this)
+        }
     }
 
     override fun onResume() { super.onResume(); showKeyId(); setChecked(bridgeSwitch, prefs.bridgeEnabled); ui.post(poll) }
+
+    private fun showRemoteDialog() {
+        val choices = arrayOf("BRIDGE", "TRI", "ASTRO", "OPS", "LOG", "SYSTEM", "SCAN", "WARP+", "RED ALERT", "NORM")
+        AlertDialog.Builder(this).setTitle("Dálkové ovládání").setItems(choices) { _, i ->
+            if (!prefs.bridgeEnabled || !BridgeStatus.running) { toast(R.string.remote_bridge_unavailable); return@setItems }
+            if (BridgeStatus.ble != BleLink.State.READY) { toast(R.string.remote_ble_unavailable); return@setItems }
+            BridgeService.remote(this, i + 1)
+        }.setNegativeButton(R.string.cancel, null).show()
+    }
     override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
 
     private fun showKeyId() {

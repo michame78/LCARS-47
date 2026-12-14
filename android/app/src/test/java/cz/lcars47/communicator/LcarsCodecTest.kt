@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LcarsCodecTest {
+    @org.junit.Test fun remoteCommandVectorAndValidation() {
+        val key = "000102030405060708090a0b0c0d0e0f".hexToBytes()
+        val nonce = "a0a1a2a3a4a5a6a7a8a9aaab".hexToBytes()
+        val expected = "000001a3185c507bf847010700000000"
+        assertEquals(expected, RemoteCommandCodec.plaintext(1800000000123L, 7).toHex())
+        val frame = RemoteCommandCodec.encode(key, 1800000000123L, 7, nonce)
+        assertEquals(44, frame.size)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, nonce))
+        assertEquals(expected, cipher.doFinal(frame, 12, 32).toHex())
+        for (invalid in listOf(0, 11)) org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            RemoteCommandCodec.plaintext(1, invalid)
+        }
+    }
     private val keyHex = "000102030405060708090a0b0c0d0e0f"
     private val key = KeyUtil.parse(keyHex)!!
     private val nonce = "a0a1a2a3a4a5a6a7a8a9aaab".hexToBytes()

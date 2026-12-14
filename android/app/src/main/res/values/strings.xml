@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="remote_bridge_unavailable">Dálkový ovladač vyžaduje zapnutý BLE Bridge.</string>
+    <string name="remote_ble_unavailable">Zařízení není připojeno přes BLE. Příkaz nebyl odeslán.</string>
+    <string name="remote_sent">Příkaz předán k odeslání přes BLE; provedení nebylo potvrzeno.</string>
     <string name="app_name">LCARS47 Komunikátor</string>
     <string name="notif_channel">Odesílání do LCARS47</string>
     <string name="notif_title">LCARS47 Komunikátor běží</string>

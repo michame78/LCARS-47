@@ -31,11 +31,13 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
         private const val CHANNEL = "bridge"
         private const val NOTIF_ID = 47
         const val ACTION_TEST = "cz.lcars47.communicator.action.TEST"
+        const val ACTION_REMOTE = "cz.lcars47.communicator.action.REMOTE"
         const val INTERVAL_MS = 30_000L
         private const val MQTT_GRACE_MS = 15_000L
         val TEST_COUNTS = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
         fun start(ctx: Context) { ctx.startForegroundService(Intent(ctx, BridgeService::class.java)) }
         fun test(ctx: Context) { ctx.startForegroundService(Intent(ctx, BridgeService::class.java).setAction(ACTION_TEST)) }
+        fun remote(ctx: Context, command: Int) { ctx.startForegroundService(Intent(ctx, BridgeService::class.java).setAction(ACTION_REMOTE).putExtra("command", command)) }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, BridgeService::class.java)) }
     }
 
@@ -68,6 +70,12 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
         if (!startFg()) { stopSelf(); return START_NOT_STICKY }
         if (!prefs.bridgeEnabled) return fail(R.string.err_disabled)
         if (Perms.missingBle(this).isNotEmpty()) return fail(R.string.err_perm)
+        if (intent?.action == ACTION_REMOTE) {
+            val sent = sendRemote(intent.getIntExtra("command", 0))
+            android.widget.Toast.makeText(this, if (sent) R.string.remote_sent else R.string.remote_ble_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+            if (!started) stopSelf()
+            return START_NOT_STICKY
+        }
         if (!reloadConfig()) return fail(R.string.err_key)
         BridgeStatus.errorRes = 0
         if (!started) {
@@ -77,7 +85,10 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
             ble.start(); handler.postDelayed(tick, INTERVAL_MS)
             CountListener.refreshNow()
         }
-        if (intent?.action == ACTION_TEST) sendFrame(TEST_COUNTS) else sendSnapshot()
+        when (intent?.action) {
+            ACTION_TEST -> sendFrame(TEST_COUNTS)
+            else -> sendSnapshot()
+        }
         return START_NOT_STICKY
     }
 
@@ -103,6 +114,13 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
     }
 
     private fun sendSnapshot() = sendFrame(CountStore.snapshot())
+
+    private fun sendRemote(command: Int): Boolean {
+        if (command !in 1..10 || !started || !ble.isReady) return false
+        val k = key ?: return false
+        val ts = clock.next(System.currentTimeMillis()); prefs.lastTs = ts
+        return ble.write(RemoteCommandCodec.encode(k, ts, command))
+    }
 
     private fun sendFrame(counts: IntArray) {
         val k = key ?: return
