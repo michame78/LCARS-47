@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.bin
+*.elf
+*.ota47
+*.pem
+*.dpapi
+*.key
+*.pfx
+.env*
+*.log
+/build/
+.vscode/
+secrets.h
+Secrets.h
