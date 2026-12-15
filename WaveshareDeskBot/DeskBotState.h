@@ -95,6 +95,7 @@ extern DeskBotRuntime gRuntime;
 
 void toAsciiSafe(const char *src, char *dst, size_t dstSize);
 bool deskbotSaveConfig();
+bool deskbotApplyRemote(uint8_t cmd);
 bool saveNetwork(const DeskBotConfig &c);
 bool saveTasks();
 void deskbotLoadConfig();

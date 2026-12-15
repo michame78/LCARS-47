@@ -16,7 +16,7 @@ struct CommState {
   // Reserved range outside the 0..99 counters. Only after GCM authentication.
   uint8_t remote(uint64_t ms,const uint8_t* v,uint64_t wall,uint8_t route){
     if(route!=1 || wall<1700000000000ULL || ms<=stamp || ms<wall-5000 || ms>wall+5000)return 0;
-    if(v[0]!=0xf8 || v[1]!=0x47 || v[2]!=1 || v[3]<1 || v[3]>10)return 0;
+    if(v[0]!=0xf8 || v[1]!=0x47 || v[2]!=1 || v[3]<1 || (v[3]>17 && v[3]<20) || v[3]>39)return 0;
     if(v[4] || v[5] || v[6] || v[7])return 0;
     stamp=ms;
     return v[3];

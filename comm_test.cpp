@@ -1,13 +1,36 @@
 #include "WaveshareDeskBot/CommState.h"
 #include <assert.h>
 #include <stdio.h>
-int main(){CommState c;uint8_t v[8]={2,1};uint64_t t=1800000000000ULL;
+#include "WaveshareDeskBot/RemoteSettings.h"
+static void settingsTest(){
+ struct { bool soundEnabled=true,nightDim=false,autoReturnCore=true; uint8_t brightness=88,theme=0,deskMode=0; } cfg;
+ int writes=0;
+ auto save=[&](const char*,uint8_t){writes++;return true;};
+ auto fail=[](const char*,uint8_t){return false;};
+ assert(!remoteSetting(cfg,20,fail)&&cfg.brightness==88);
+ assert(!remoteSetting(cfg,12,fail)&&cfg.soundEnabled);
+ for(int i=20;i<=29;i++)assert(remoteSetting(cfg,i,save)&&cfg.brightness==(i-19)*10);
+ assert(remoteSetting(cfg,29,save)&&writes==10);
+ for(int i=30;i<=36;i++)assert(remoteSetting(cfg,i,save)&&cfg.theme==i-30);
+ for(int i=37;i<=39;i++)assert(remoteSetting(cfg,i,save)&&cfg.deskMode==i-37);
+ assert(remoteSetting(cfg,12,save)&&!cfg.soundEnabled);
+ assert(remoteSetting(cfg,11,save)&&cfg.soundEnabled);
+ assert(remoteSetting(cfg,13,save)&&cfg.nightDim);
+ assert(remoteSetting(cfg,14,save)&&!cfg.nightDim);
+ assert(remoteSetting(cfg,16,save)&&!cfg.autoReturnCore);
+ assert(remoteSetting(cfg,15,save)&&cfg.autoReturnCore);
+ assert(writes==24);
+ for(int i=0;i<256;i++)if(i<11||(i>=17&&i<=19)||i>39)assert(!remoteSetting(cfg,i,save));
+ assert(writes==24);
+}
+int main(){settingsTest();CommState c;uint8_t v[8]={2,1};uint64_t t=1800000000000ULL;
 assert(!c.apply(t,v,0,1,1));assert(!c.apply(t-90000,v,t,1,1));assert(!c.apply(t+90000,v,t,1,1));
 assert(c.apply(t,v,t,0xfffffff0,1)&&c.sum()==3&&c.pick(0)==0&&c.pick(1)==1);
 assert(!c.apply(t,v,t,20,2)&&c.via==1);assert(!c.expire(100));
 assert(c.apply(t+1,v,t,110,2)&&c.via==2&&c.burst==0xfffffff0);v[1]=100;assert(!c.apply(t+2,v,t,111,1));
 v[1]=v[0]=0;assert(c.apply(t+2,v,t,111,1)&&!c.sum());assert(c.expire(100000)&&!c.via);assert(!c.apply(t+1,v,t,1,1));uint8_t cmd[8]={0xf8,0x47,1,1};
-for(int i=1;i<=10;i++){
+for(int i=1;i<=39;i++){
+ if(i==18||i==19)continue;
  cmd[3]=i;uint64_t when=t+100+i;
  assert(!c.remote(when,cmd,t,2));
  assert(c.remote(when,cmd,t,1)==i);
@@ -15,10 +38,13 @@ for(int i=1;i<=10;i++){
  assert(!c.apply(when,v,t,999,1));
  assert(!c.via&&!c.sum());
 }
-cmd[3]=11;assert(!c.remote(t+120,cmd,t,1));cmd[3]=0;assert(!c.remote(t+120,cmd,t,1));
-cmd[3]=2;cmd[7]=1;assert(!c.remote(t+120,cmd,t,1));cmd[7]=0;
-assert(!c.remote(t+120,cmd,t+12000,1));assert(!c.remote(t+30000,cmd,t,1));
+for(int bad=0;bad<=255;bad++){
+ if((bad>=1&&bad<=17)||(bad>=20&&bad<=39))continue;
+ cmd[3]=bad;assert(!c.remote(t+150,cmd,t,1));
+}
+cmd[3]=2;cmd[7]=1;assert(!c.remote(t+150,cmd,t,1));cmd[7]=0;
+assert(!c.remote(t+150,cmd,t+12000,1));assert(!c.remote(t+30000,cmd,t,1));
 assert(c.apply(t+200,v,t,1000,1));assert(!c.remote(t+150,cmd,t,1));
 assert(c.remote(t+201,cmd,t,1)==2 && c.received==1000 && c.via==1);
-puts("BLE: all 10 commands, malformed, expiry, replay, MQTT exclusion, counter isolation OK");
+puts("BLE: all 37 commands, malformed, expiry, replay, MQTT exclusion, counter isolation OK");
 puts("COMM: freshness, duplicate, switch, invalid, clear, wrap OK");}

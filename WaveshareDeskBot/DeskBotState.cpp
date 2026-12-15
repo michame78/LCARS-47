@@ -211,6 +211,16 @@ bool saveTasks() {
   prefs.end();
   return ok;
 }
+#include "RemoteSettings.h"
+bool deskbotApplyRemote(uint8_t cmd) {
+  return remoteSetting(gConfig, cmd, [](const char* key, uint8_t value) {
+    if (!prefs.begin("deskbot", false)) return false;
+    bool ok = prefs.putUChar(key, value) == 1;
+    prefs.end();
+    return ok;
+  });
+}
+
 bool deskbotSaveConfig() {
   if (!prefs.begin("deskbot", false)) return false;
   bool ok = prefs.putUChar("bright", gConfig.brightness) &&

@@ -456,15 +456,28 @@ void deskbotUiLoop() {
   const uint8_t remote = commRemote();
   if (remote && !p.waiting && !p.link.service && !p.confirm) {
     Touch_DiscardPending();
+    bool applied = true;
     if (remote <= 7) {
       deskbotUiSwitchScreen(DeskScreen(remote - 1));
-    } else {
+    } else if (remote <= 10) {
       deskbotUiSwitchScreen(DeskScreen::BRIDGE);
       if (remote == 8) warp();
       else lcarsSetAlert(remote == 9 ? AlertState::RED_ALERT : AlertState::NORMAL);
       reportState(gRuntime);
+    } else {
+      applied = remote == 17 || deskbotApplyRemote(remote);
+      if (!applied) {
+        notice("NVS ERROR");
+      } else {
+        if (remote == 17 || remote >= 37) p.overlay = 3;
+        if (remote == 11 || remote == 12) buzzerSetEnabled(gConfig.soundEnabled);
+        updateLight();
+        lastInput = millis();
+        dirty = true;
+      }
     }
-    Serial.printf("REMOTE47 cmd=%u page=%u\n", unsigned(remote), unsigned(p.page));
+    if (applied) Serial.printf("REMOTE47 cmd=%u page=%u overlay=%u\n",
+                               unsigned(remote), unsigned(p.page), unsigned(p.overlay));
   }
   touch(now);
   // Screen switches timestamp lastInput inside touch(). Never subtract a newer
