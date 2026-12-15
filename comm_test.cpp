@@ -23,7 +23,22 @@ static void settingsTest(){
  for(int i=0;i<256;i++)if(i<11||(i>=17&&i<=19)||i>39)assert(!remoteSetting(cfg,i,save));
  assert(writes==24);
 }
-int main(){settingsTest();CommState c;uint8_t v[8]={2,1};uint64_t t=1800000000000ULL;
+static void replyTest(){
+ RemoteRequest req{};
+ req.stamp=0x0102030405060708ULL; req.command=39;
+ for(int i=0;i<12;i++)req.nonce[i]=i+1;
+ uint8_t aad[16],body[16];
+ const uint8_t expected[]={1,2,3,4,5,6,7,8,39,2,6,3,88,5,6,2};
+ const uint8_t binding[]={'R','8','3','!',1,2,3,4,5,6,7,8,9,10,11,12};
+ DeviceSnapshot snap{2,6,3,88,5,6,2};
+ packReply(req,snap,aad,body);
+ assert(!memcmp(body,expected,16)&&!memcmp(aad,binding,16));
+ req.command=0;snap.result=0;req.nonce[0]++;
+ packReply(req,snap,aad,body);
+ assert(!body[8]&&!body[9]&&memcmp(aad,binding,16));
+ puts("R83: command and snapshot binding OK");
+}
+int main(){replyTest();settingsTest();CommState c;uint8_t v[8]={2,1};uint64_t t=1800000000000ULL;
 assert(!c.apply(t,v,0,1,1));assert(!c.apply(t-90000,v,t,1,1));assert(!c.apply(t+90000,v,t,1,1));
 assert(c.apply(t,v,t,0xfffffff0,1)&&c.sum()==3&&c.pick(0)==0&&c.pick(1)==1);
 assert(!c.apply(t,v,t,20,2)&&c.via==1);assert(!c.expire(100));

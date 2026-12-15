@@ -13,8 +13,23 @@
 namespace {
 struct Profile { uint8_t key[16]; uint8_t broker[4]; } profile{};
 struct Frame {uint8_t raw[44];uint8_t via;};
-QueueHandle_t inbox,updates,remoteQueue;
-struct RemoteEvent { uint32_t at; uint8_t command; };
+QueueHandle_t inbox,updates,remoteQueue,replyQueue,readCache;
+struct ReplyEvent { RemoteRequest request; DeviceSnapshot snapshot; };
+struct SealedReply { uint8_t raw[44]; };
+// Only the network task owns profile and performs crypto. GATT reads a copy.
+void sealReply(const ReplyEvent& event) {
+  uint8_t aad[16], body[16];
+  packReply(event.request, event.snapshot, aad, body);
+  SealedReply reply{};
+  esp_fill_random(reply.raw, 12);
+  mbedtls_gcm_context g;
+  mbedtls_gcm_init(&g);
+  bool ok = !mbedtls_gcm_setkey(&g, MBEDTLS_CIPHER_ID_AES, profile.key, 128) &&
+    !mbedtls_gcm_crypt_and_tag(&g, MBEDTLS_GCM_ENCRYPT, 16, reply.raw, 12,
+                              aad, 16, body, reply.raw+12, 16, reply.raw+28);
+  mbedtls_gcm_free(&g);
+  if (ok && readCache) xQueueOverwrite(readCache, &reply);
+}
 CommState state;
 uint16_t serviceHandle,writeHandle;
 char topic[40],uri[48];
@@ -44,13 +59,27 @@ void gatt(esp_gatts_cb_event_t e,esp_gatt_if_t iface,esp_ble_gatts_cb_param_t* p
   }else if(e==ESP_GATTS_CREATE_EVT && p->create.status==ESP_GATT_OK){
     serviceHandle=p->create.service_handle;
     auto id=uuid(2);
-    esp_ble_gatts_add_char(serviceHandle,&id,ESP_GATT_PERM_WRITE,ESP_GATT_CHAR_PROP_BIT_WRITE,nullptr,nullptr);
+    esp_ble_gatts_add_char(serviceHandle,&id,ESP_GATT_PERM_WRITE|ESP_GATT_PERM_READ,ESP_GATT_CHAR_PROP_BIT_WRITE|ESP_GATT_CHAR_PROP_BIT_READ,nullptr,nullptr);
   }else if(e==ESP_GATTS_ADD_CHAR_EVT && p->add_char.status==ESP_GATT_OK){
     writeHandle=p->add_char.attr_handle;esp_ble_gatts_start_service(serviceHandle);
   }else if(e==ESP_GATTS_START_EVT && p->start.status==ESP_GATT_OK){
     esp_ble_gap_set_device_name("LCARS47");esp_ble_gap_config_adv_data_raw(advert,sizeof(advert));
   }else if(e==ESP_GATTS_DISCONNECT_EVT)advertise();
-  else if(e==ESP_GATTS_WRITE_EVT){
+  else if(e==ESP_GATTS_READ_EVT){
+    const auto& q=p->read;
+    esp_gatt_rsp_t rsp{};
+    rsp.attr_value.handle=q.handle;
+    rsp.attr_value.offset=q.offset;
+    SealedReply reply{};
+    esp_gatt_status_t status=ESP_GATT_OK;
+    if(q.handle!=writeHandle) status=ESP_GATT_INVALID_HANDLE;
+    else if(q.offset>sizeof reply.raw) status=ESP_GATT_INVALID_OFFSET;
+    else if(readCache && xQueuePeek(readCache,&reply,0)==pdTRUE){
+      rsp.attr_value.len=sizeof reply.raw-q.offset;
+      memcpy(rsp.attr_value.value,reply.raw+q.offset,rsp.attr_value.len);
+    }
+    esp_ble_gatts_send_response(iface,q.conn_id,q.trans_id,status,&rsp);
+  }else if(e==ESP_GATTS_WRITE_EVT){
     auto& w=p->write;
     bool ok=w.handle==writeHandle && !w.is_prep && !w.offset && enqueue(w.value,w.len,1);
     if(w.need_rsp)esp_ble_gatts_send_response(iface,w.conn_id,w.trans_id,ok?ESP_GATT_OK:ESP_GATT_ERROR,nullptr);
@@ -70,17 +99,23 @@ bool acceptFrame(const Frame& f){
   uint64_t stamp=0;for(int i=0;i<8;i++)stamp=stamp*256+msg[i];
   timeval tv;gettimeofday(&tv,nullptr);
   const uint64_t wall=uint64_t(tv.tv_sec)*1000+tv.tv_usec/1000;
+  RemoteRequest event{};
+  event.stamp=stamp;
+  event.at=millis();
+  memcpy(event.nonce,f.raw,12);
   if(msg[8]==0xf8){
     // Do not accept a captured pre-reboot command during the freshness window.
     if(!remoteQueue || esp_timer_get_time()<11000000)return false;
     const uint8_t cmd=state.remote(stamp,msg+8,wall,f.via);
     if(cmd){
-      RemoteEvent event{millis(),cmd};
+      event.command=cmd;
       xQueueSend(remoteQueue,&event,0);
     }
     return false; // never refresh notification expiry or trigger a burst
   }
-  return state.apply(stamp,msg+8,wall,millis(),f.via);
+  if(!state.apply(stamp,msg+8,wall,millis(),f.via))return false;
+  if(f.via==1 && remoteQueue)xQueueSend(remoteQueue,&event,0);
+  return true;
 }
 bool privateIP(IPAddress a){return a[0]==10 || (a[0]==192&&a[1]==168) || (a[0]==172&&a[1]>=16&&a[1]<=31);}
 }
@@ -116,14 +151,24 @@ void commStart(WebServer& s,bool (*gate)()){
     esp_ble_gatt_set_local_mtu(128);esp_ble_gatts_app_register(47);
   }
 }
-uint8_t commRemote(){
-  RemoteEvent event{};
-  if(!remoteQueue || xQueueReceive(remoteQueue,&event,0)!=pdTRUE || millis()-event.at>750)return 0;
-  return event.command;
+bool commRemote(RemoteRequest& req){
+  return remoteQueue && xQueueReceive(remoteQueue,&req,0)==pdTRUE && millis()-req.at<=750;
 }
-void commInit(){remoteQueue=xQueueCreate(4,sizeof(RemoteEvent));updates=xQueueCreate(1,sizeof(CommState));inbox=xQueueCreate(8,sizeof(Frame));}
+void commReply(const RemoteRequest& req, DeviceSnapshot snapshot){
+  ReplyEvent event{req,snapshot};
+  if(replyQueue)xQueueSend(replyQueue,&event,0);
+}
+void commInit(){
+  remoteQueue=xQueueCreate(4,sizeof(RemoteRequest));
+  replyQueue=xQueueCreate(4,sizeof(ReplyEvent));
+  readCache=xQueueCreate(1,sizeof(SealedReply));
+  updates=xQueueCreate(1,sizeof(CommState));
+  inbox=xQueueCreate(8,sizeof(Frame));
+}
 void commPoll(bool online){
   if(!state.enabled)return;
+  ReplyEvent reply{};
+  for(int i=0; replyQueue && i<4 && xQueueReceive(replyQueue,&reply,0)==pdTRUE; ++i)sealReply(reply);
   static uint32_t retry=0;
   if(online && uri[0] && !client && (!retry || millis()-retry>30000)){
     retry=millis();esp_mqtt_client_config_t cfg{};cfg.broker.address.uri=uri;

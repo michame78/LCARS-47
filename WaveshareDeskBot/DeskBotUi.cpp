@@ -453,7 +453,10 @@ void deskbotUiLoop() {
   }
   Control c;
   if (nextCommand(c)) command(c);
-  const uint8_t remote = commRemote();
+  RemoteRequest req{};
+  const bool received = commRemote(req);
+  const uint8_t remote = received ? req.command : 0;
+  uint8_t result = remote ? 1 : 0;
   if (remote && !p.waiting && !p.link.service && !p.confirm) {
     Touch_DiscardPending();
     bool applied = true;
@@ -476,8 +479,15 @@ void deskbotUiLoop() {
         dirty = true;
       }
     }
+    result = applied ? 0 : 2;
     if (applied) Serial.printf("REMOTE47 cmd=%u page=%u overlay=%u\n",
                                unsigned(remote), unsigned(p.page), unsigned(p.overlay));
+  }
+  if (received) {
+    const uint8_t flags = (gConfig.soundEnabled ? 1 : 0) | (gConfig.nightDim ? 2 : 0) |
+                          (gConfig.autoReturnCore ? 4 : 0);
+    commReply(req, {result, uint8_t(p.page), uint8_t(p.overlay), gConfig.brightness,
+                    flags, gConfig.theme, gConfig.deskMode});
   }
   touch(now);
   // Screen switches timestamp lastInput inside touch(). Never subtract a newer

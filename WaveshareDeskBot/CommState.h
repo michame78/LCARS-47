@@ -33,4 +33,20 @@ struct CommState {
   }
 };
 bool commRead(CommState& out);
-uint8_t commRemote();
+struct RemoteRequest {
+  uint64_t stamp;
+  uint32_t at;
+  uint8_t nonce[12], command;
+};
+struct DeviceSnapshot {
+  uint8_t result, page, overlay, brightness, flags, theme, desk;
+};
+inline void packReply(const RemoteRequest& req, const DeviceSnapshot& s, uint8_t* aad, uint8_t* body) {
+  memcpy(aad, "R83!", 4);
+  memcpy(aad+4, req.nonce, 12);
+  for (int i=0; i<8; ++i) body[i] = uint8_t(req.stamp >> (56-8*i));
+  body[8]=req.command; body[9]=s.result; body[10]=s.page; body[11]=s.overlay;
+  body[12]=s.brightness; body[13]=s.flags; body[14]=s.theme; body[15]=s.desk;
+}
+bool commRemote(RemoteRequest& req);
+void commReply(const RemoteRequest& req, DeviceSnapshot snapshot);
