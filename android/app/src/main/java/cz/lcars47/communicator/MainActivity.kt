@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private lateinit var countGrid: LinearLayout
     private lateinit var countNote: TextView
     private var displayed: Map<AppSlot, Int>? = null
+    private lateinit var boardView: TextView
+    private var remoteTitle: TextView? = null
     private lateinit var statusView: TextView
     private lateinit var keyIdView: TextView
     private lateinit var keyInput: EditText
@@ -103,7 +105,12 @@ class MainActivity : Activity() {
         root.addView(bands, lp(8))
         linkView = label("", 19f, blue).apply { typeface = Typeface.DEFAULT_BOLD }
         root.addView(linkView)
-        statusView = label("", 14f); root.addView(statusView)
+        boardView = label("", 15f, peach).apply {
+            background = pill(0xff191527.toInt())
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        root.addView(boardView)
+        statusView = label("", 13f); root.addView(statusView)
         root.addView(button("Dálkové ovládání", orange) { showRemoteDialog() }.apply {
             minHeight = dp(58); textSize = 17f; isAllCaps = false
         })
@@ -212,7 +219,15 @@ class MainActivity : Activity() {
         section("DENNÍ JAS", violet, (20..29).map { it to "Jas ${((it - 19) * 10)} %" })
         section("BAREVNÁ PALETA", blue, listOf("CLASSIC", "VOYAGER", "DEEP SPACE", "TACTICAL", "CRIMSON", "NIGHT", "ICE BLUE").mapIndexed { i, n -> i + 30 to n })
         section("STYL HODIN", orange, listOf(37 to "Hodiny", 38 to "Hvězdy", 39 to "Warp"))
-        AlertDialog.Builder(this).setTitle("Dálkové ovládání").setView(scroll).setNegativeButton("Zavřít", null).create().apply {
+        val title = label("Dálkové ovládání", 16f, orange).apply {
+            setPadding(dp(20), dp(12), dp(20), dp(8))
+            setBackgroundColor(Color.BLACK)
+            minLines = 2
+        }
+        remoteTitle = title
+        refreshBoard()
+        AlertDialog.Builder(this).setCustomTitle(title).setView(scroll).setNegativeButton("Zavřít", null).create().apply {
+            setOnDismissListener { if (remoteTitle === title) remoteTitle = null }
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             show()
         }
@@ -279,7 +294,34 @@ class MainActivity : Activity() {
         CountStore.setAllowed(emptySet()); CountStore.clear(); CountListener.refreshNow(); recreate()
     }
 
+    private fun refreshBoard() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val ready = BridgeStatus.ble == BleLink.State.READY
+        val reply = BridgeStatus.reply?.takeIf { ready }
+        val last = BridgeStatus.lastCommand?.takeIf { ready && now - it.receivedAt in 0L..30_000L }
+        val ack = commandLabel(BridgeStatus.pendingCmd, BridgeStatus.unconfirmedCmd, last?.cmd ?: 0, last?.result ?: -1)
+        val summary = when {
+            !ready -> "ESP  /  bez spojení"
+            BridgeStatus.legacyFw -> "ESP  /  čtení stavu není dostupné"
+            reply == null && BridgeStatus.unconfirmedCounts -> "ESP  /  bez ověřené odpovědi"
+            reply == null -> "ESP  /  čekám na ověřený stav"
+            now - reply.receivedAt !in 0L..45_000L -> "ESP  /  stav není aktuální"
+            else -> {
+                val palette = listOf("Classic", "Voyager", "Deep Space", "Tactical", "Crimson", "Night", "Ice Blue")[reply.theme]
+                val mode = listOf("Hodiny", "Hvězdy", "Warp")[reply.desk]
+                fun flag(bit: Int) = if (reply.flags and bit != 0) "zap" else "vyp"
+                val age = (now - reply.receivedAt) / 1000
+                "ESP  /  ${visiblePage(reply.page, reply.overlay)}  ·  před $age s\n" +
+                    "Denní jas ${reply.brightness} %  ·  Zvuk ${flag(1)}\n" +
+                    "Noční jas ${flag(2)}  ·  Návrat ${flag(4)}\n$palette  /  $mode"
+            }
+        }
+        boardView.text = if (ack.isEmpty()) summary else "$summary\n$ack"
+        remoteTitle?.text = summary.substringBefore('\n') + "\n" + ack.ifEmpty { "Dálkové ovládání" }
+    }
+
     private fun refreshStatus() {
+        refreshBoard()
         val sb = StringBuilder()
         sb.append(getString(if (prefs.bridgeEnabled) R.string.st_bridge_on else R.string.st_bridge_off)).append('\n')
         val ble = getString(when (BridgeStatus.ble) {

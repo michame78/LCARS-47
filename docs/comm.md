@@ -43,4 +43,12 @@ Příkazy 1–7 vybírají BRIDGE, TRI, ASTRO, OPS, LOG, SYSTEM a SCAN. 8 zvýš
 
 Nastavení se ukládá do stejných položek jako při ovládání dotykem. Při stejné hodnotě se zápis přeskočí. Čísla 18 a 19 jsou rezervovaná. Android 1.2 může dál ovládat původních deset funkcí; nové ovládání potřebuje aktualizaci desky i telefonu, nikoli nové párování.
 
-Formát: stejný 44B rámec AES-GCM jako počty, posledních osm bajtů otevřeného textu je `F8 47 01 cmd 00 00 00 00`. Časové okno ±5 s, společné vzestupné časové razítko s oznámeními. Záznam provedení na USB: `REMOTE47 cmd=3 page=2 overlay=0` (ASTRO), `REMOTE47 cmd=1 page=0 overlay=0` (BRIDGE). Verze pro podepsané OTA je 4; sériový prefix zůstává R4.
+Formát: stejný 44B rámec AES-GCM jako počty, posledních osm bajtů otevřeného textu je `F8 47 01 cmd 00 00 00 00`. Časové okno ±5 s, společné vzestupné časové razítko s oznámeními. Záznam provedení na USB: `REMOTE47 cmd=3 page=2 overlay=0` (ASTRO), `REMOTE47 cmd=1 page=0 overlay=0` (BRIDGE). Verze pro podepsané OTA v R8.1 je 4; sériový prefix zůstává R4.
+
+## Odpověď zařízení (R8.3, Android 1.5)
+
+Po zápisu přes BLE telefon čte stejnou charakteristiku. Samotné přijetí zápisu není potvrzení. Až po zpracování v UI deska vrátí výsledek: 0 provedeno, 1 blokováno (např. SETUP), 2 chyba uložení. „Bez potvrzení“ neznamená neprovedeno, zvlášť u WARP+ povel neopakuj naslepo. Starší firmware neposkytne ověřený stav. MQTT odpovědi nepřenáší.
+
+Stav se obnovuje po povelech a při přenosu počtů oznámení (běžně každých 30 s). Stáří je od přijetí na telefonu. Po 45 s bez nového vzorku se hodnoty skryjí. Denní jas je uložená hodnota před omezením nočním režimem. Přepnutí dotykem se projeví při dalším vzorku.
+
+Odpověď: nový náhodný nonce 12 B, AES-128-GCM ciphertext 16 B a tag 16 B. AAD je ASCII `R83!` + 12 B nonce požadavku. Otevřený text: původní časové razítko v ms (8 B big-endian), dále po jednom bajtu povel (0 = počty), výsledek, stránka, překryv, denní jas, příznaky (bity 0 zvuk, 1 noc, 2 návrat), paleta a styl hodin. Neodpovídající rámce nejsou potvrzení. OTA verze 5.

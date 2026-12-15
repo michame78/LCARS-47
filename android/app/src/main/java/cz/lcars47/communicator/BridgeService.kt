@@ -23,6 +23,33 @@ object BridgeStatus {
     @Volatile var lastTransport = 0     // 1 BLE, 2 MQTT
     @Volatile var lastFailTransport = 0
     @Volatile var errorRes = 0
+    /** Latest validated device reply (counts or command). Null until validated; reset on disconnect / key change. */
+    @Volatile var reply: DeviceReply? = null
+    /** Latest validated reply to a remote command (cmd != 0); kept next to [reply]. */
+    @Volatile var lastCommand: DeviceReply? = null
+    @Volatile var pendingCmd = 0        // remote command written, reply awaited (0 = none)
+    @Volatile var unconfirmedCmd = 0    // remote command written but no valid reply (timeout / old FW / link lost); 0 = none
+    @Volatile var pendingCounts = false
+    @Volatile var unconfirmedCounts = false
+    @Volatile var legacyFw = false      // device did not support the reply read on this connection
+
+    @Synchronized fun beginRequest(cmd: Int) {
+        if (cmd == 0) { pendingCounts = true; unconfirmedCounts = false } else { pendingCmd = cmd; unconfirmedCmd = 0 }
+    }
+    @Synchronized fun confirm(r: DeviceReply) {
+        reply = r; if (r.cmd != 0) lastCommand = r
+        if (r.cmd == 0) { pendingCounts = false; unconfirmedCounts = false } else { pendingCmd = 0; unconfirmedCmd = 0 }
+    }
+    /** Pending request ended without a validated reply. */
+    @Synchronized fun failRequest(legacy: Boolean) {
+        if (pendingCmd != 0) { unconfirmedCmd = pendingCmd; pendingCmd = 0 }
+        if (pendingCounts) { unconfirmedCounts = true; pendingCounts = false }
+        if (legacy) legacyFw = true
+    }
+    /** Disconnect: drop replies, an in-flight request becomes unconfirmed. */
+    @Synchronized fun resetLink() { failRequest(false); reply = null; lastCommand = null }
+    @Synchronized fun onLinkReady() { unconfirmedCmd = 0; unconfirmedCounts = false; legacyFw = false }
+    @Synchronized fun resetAll() { reply = null; lastCommand = null; pendingCmd = 0; unconfirmedCmd = 0; pendingCounts = false; unconfirmedCounts = false; legacyFw = false }
     fun mark(ok: Boolean, transport: Int) { if (ok) { lastOkAt = System.currentTimeMillis(); lastTransport = transport; lastFailTransport = 0 } else lastFailTransport = transport }
 }
 
@@ -54,6 +81,9 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
     private var publisher: MqttPublisher? = null
     private var started = false
     private var bleDownSince = 0L
+    private class Req(val ts: Long, val nonce: ByteArray, val cmd: Int)
+    private var inflight: Req? = null
+    private val gate = SendGate()
 
     private val tick = object : Runnable { override fun run() { sendSnapshot(); handler.postDelayed(this, INTERVAL_MS) } }
     private val changed = Runnable { sendSnapshot() }
@@ -110,6 +140,8 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
 
     private fun reloadConfig(): Boolean {
         val k = KeyUtil.parse(secrets.get(SecretStore.KEY) ?: return false) ?: return false
+        val old = key
+        if (old != null && !old.contentEquals(k)) { BridgeStatus.resetAll(); inflight = null; gate.clear() }
         key = k
         val id = KeyUtil.id(k); topic = KeyUtil.topic(id); clientId = "lcars47ph-$id"
         publisher?.let { p -> executor?.execute { p.close() } }; publisher = null
@@ -120,18 +152,28 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
     private fun sendSnapshot() = sendFrame(CountStore.snapshot())
 
     private fun sendRemote(command: Int): Boolean {
-        if (!RemoteCommandCodec.isValid(command) || !started || !ble.isReady) return false
+        if (!RemoteCommandCodec.isValid(command) || !started || !ble.isReady || ble.isBusy) return false
         val k = key ?: return false
         val ts = clock.next(System.currentTimeMillis()); prefs.lastTs = ts
-        return ble.write(RemoteCommandCodec.encode(k, ts, command))
+        val frame = RemoteCommandCodec.encode(k, ts, command)
+        return writeTracked(frame, ts, command)
+    }
+
+    private fun writeTracked(frame: ByteArray, ts: Long, cmd: Int): Boolean {
+        if (!ble.write(frame)) return false
+        inflight = Req(ts, frame.copyOfRange(0, Lcars.NONCE_SIZE), cmd)
+        BridgeStatus.beginRequest(cmd)
+        return true
     }
 
     private fun sendFrame(counts: IntArray) {
         val k = key ?: return
         if (!started) return
+        // BLE busy (write + reply read in flight): remember the change, a fresh snapshot goes out when idle.
+        if (ble.isReady && !gate.request(ble.isBusy)) return
         val ts = clock.next(System.currentTimeMillis()); prefs.lastTs = ts
         val frame = LcarsCodec.encode(k, ts, counts)
-        if (ble.isReady) { ble.write(frame); return }
+        if (ble.isReady) { writeTracked(frame, ts, 0); return }
         if (bleDownSince == 0L || SystemClock.elapsedRealtime() - bleDownSince < MQTT_GRACE_MS) return
         val cfg = mqtt ?: return
         if (!MqttPolicy.credentialsOk(cfg) || !MqttPolicy.isLocalHost(cfg.host)) return
@@ -144,10 +186,29 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
 
     override fun onBleState(state: BleLink.State) {
         BridgeStatus.ble = state
-        if (state == BleLink.State.READY) { bleDownSince = 0L; sendSnapshot() }
-        else if (bleDownSince == 0L) bleDownSince = SystemClock.elapsedRealtime()
+        if (state == BleLink.State.READY) { BridgeStatus.onLinkReady(); bleDownSince = 0L; sendSnapshot() }
+        else {
+            BridgeStatus.resetLink(); inflight = null; gate.clear()
+            if (bleDownSince == 0L) bleDownSince = SystemClock.elapsedRealtime()
+        }
     }
-    override fun onBleWrite(ok: Boolean) { BridgeStatus.mark(ok, 1) }
+    override fun onBleWrite(ok: Boolean) {
+        BridgeStatus.mark(ok, 1)
+        if (!ok) { BridgeStatus.failRequest(false); inflight = null }
+    }
+    override fun onBleReply(value: ByteArray?): Boolean {
+        val r = inflight ?: return false
+        val k = key ?: return false
+        val rep = DeviceReplyCodec.decode(k, value, r.nonce, r.ts, r.cmd, SystemClock.elapsedRealtime()) ?: return false
+        BridgeStatus.confirm(rep)
+        if (!rep.ok) BridgeStatus.mark(false, 1)
+        return true
+    }
+    override fun onBleReplyDone(outcome: ReplyOutcome) {
+        if (inflight != null && outcome != ReplyOutcome.CONFIRMED) BridgeStatus.failRequest(outcome == ReplyOutcome.UNSUPPORTED)
+        inflight = null
+        handler.post { if (gate.onIdle()) sendSnapshot() }
+    }
     override fun onCountsChanged() { handler.removeCallbacks(changed); handler.postDelayed(changed, 250L) }
 
     override fun onDestroy() {
@@ -156,7 +217,7 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
         if (started) ble.stop()
         val p = publisher; publisher = null
         executor?.execute { p?.close() }; executor?.shutdown()
-        key?.fill(0); key = null
+        key?.fill(0); key = null; inflight = null; gate.clear(); BridgeStatus.resetAll()
         started = false; BridgeStatus.running = false; BridgeStatus.ble = BleLink.State.STOPPED
         super.onDestroy()
     }
