@@ -169,6 +169,11 @@ void deskbotLoadConfig() {
     gConfig.brightness = constrain(prefs.getUChar("bright", 88), 10, 100);
     gConfig.soundEnabled = prefs.getBool("sound", true);
     gConfig.theme=theme47(prefs.getUChar("palette",0));
+    for (uint8_t i=0; i<8; ++i) {
+      const char key[] = {'l','e','d',char('0'+i),0};
+      const uint8_t color = prefs.getUChar(key,i);
+      gConfig.appColor[i] = color < 8 ? color : i;
+    }
     gConfig.deskMode=prefs.getUChar("deskStyle",0)%3;
     gConfig.nightDim = prefs.getBool("nightDim",false);
     gConfig.autoReturnCore = prefs.getBool("autoEye", true);

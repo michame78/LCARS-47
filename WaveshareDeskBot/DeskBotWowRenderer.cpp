@@ -111,7 +111,10 @@ void renderPanel(uint16_t* fb, const Panel& p, uint32_t now) {
   A=palette.amber;L=palette.lilac;B=palette.blue;C=palette.cyan;P=palette.peach;
   f = fb;
   memset(f, 0, 480 * 480 * 2);
-  const uint16_t colors47[]={0x27ea,0xfd20,0xab9f,0xfaea,0x459f,0x07ff,0xffff,0xffe0};
+  // AppSlot order: WhatsApp, Outlook, Teams, Gmail, Messenger, Telegram, Phone, Calendar.
+  static constexpr uint16_t inks[]={0x27ea,0x459f,0xab9f,0xfd20,0xfbb7,0x07ff,0xfa08,0xffe0};
+  uint16_t colors47[8];
+  for (uint8_t i=0; i<8; ++i) colors47[i]=inks[gConfig.appColor[i] & 7];
   const char* apps47[]={"WHATSAPP","OUTLOOK","TEAMS","GMAIL","MESSENGER","TELEGRAM","PHONE","CALENDAR"};
   const auto& comm=p.comm;
   int app=comm.pick(now/2400);

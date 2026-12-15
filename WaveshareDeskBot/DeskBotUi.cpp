@@ -472,7 +472,7 @@ void deskbotUiLoop() {
       if (!applied) {
         notice("NVS ERROR");
       } else {
-        if (remote == 17 || remote >= 37) p.overlay = 3;
+        if (remote == 17 || (remote >= 37 && remote <= 39)) p.overlay = 3;
         if (remote == 11 || remote == 12) buzzerSetEnabled(gConfig.soundEnabled);
         updateLight();
         lastInput = millis();

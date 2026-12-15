@@ -16,5 +16,10 @@ bool remoteSetting(Config& cfg, uint8_t cmd, Save save) {
   if (cmd >= 20 && cmd <= 29) return set("bright", cfg.brightness, (cmd - 19) * 10);
   if (cmd >= 30 && cmd <= 36) return set("palette", cfg.theme, cmd - 30);
   if (cmd >= 37 && cmd <= 39) return set("deskStyle", cfg.deskMode, cmd - 37);
+  if (cmd >= 64 && cmd <= 127) {
+    const uint8_t slot = (cmd - 64) / 8;
+    const char key[] = {'l','e','d',char('0'+slot),0};
+    return set(key, cfg.appColor[slot], cmd % 8);
+  }
   return false;
 }

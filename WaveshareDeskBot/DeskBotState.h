@@ -54,6 +54,7 @@ struct DeskBotConfig {
   bool autoReturnCore = true;
   bool nightDim = false;
   uint8_t theme=0, deskMode=0;
+  uint8_t appColor[8]={0,1,2,3,4,5,6,7};
 };
 
 struct DeskBotRuntime {
