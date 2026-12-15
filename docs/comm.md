@@ -25,10 +25,22 @@ MQTT: `lcars47/<id>/phone`, id = prvních 8 malých hex číslic SHA-256 z 16 ba
 
 44 bajtů: nonce 12 | šifrovaná data 16 | tag 16, bez AAD. Zpráva obsahuje epochu v ms (uint64 big endian) a osm počtů 0–99: WhatsApp, Outlook, Teams, Gmail, Messenger, Telegram, Telefon, Kalendář. Obě cesty sdílejí poslední časovou značku v RAM. Po restartu chrání proti opakování pouze časové okno −60 až +15 s. Opakované nebo starší snímky během běhu nezvyšují počty. Bez BLE a bez MQTT stav vyprší. Pro Home Assistant je nutné samostatné napojení, nejde o obecný přijímač MQTT příkazů.
 
-## Dálkové ovládání přes BLE (první etapa R8)
+## Dálkové ovládání přes BLE (R8.1 · Android 1.3)
 
 Stačí existující párování, zapnutý přenos a stav **Bluetooth: připojeno**. Servisní Wi-Fi není potřeba. Po restartu počkej alespoň 11 sekund a ověř čas na obou zařízeních. Během SETUP, čekání na SETUP a potvrzovacího dialogu deska povely ignoruje. Odeslání přes GATT není potvrzení provedení; výsledek kontroluj na displeji. Starší R4 povely ignoruje.
 
-Příkazy 1–7 vybírají BRIDGE, TRI, ASTRO, OPS, LOG, SYSTEM a SCAN. 8 zvýší WARP, 9 nastaví červený poplach, 10 normální stav. Tyto tři příkazy otevřou můstek. Skenování se samo nespustí. Povely nemění uložené nastavení a přes MQTT se nepřijímají.
+Příkazy 1–7 vybírají BRIDGE, TRI, ASTRO, OPS, LOG, SYSTEM a SCAN. 8 zvýší WARP, 9 nastaví červený poplach, 10 normální stav. Tyto tři příkazy otevřou můstek. Skenování se samo nespustí. Povely se přes MQTT nepřijímají.
 
-Formát: stejný 44B rámec AES-GCM jako počty, posledních osm bajtů otevřeného textu je `F8 47 01 cmd 00 00 00 00`. Časové okno ±5 s, společné vzestupné časové razítko s oznámeními. Záznam provedení na USB: `REMOTE47 cmd=3 page=2` (ASTRO), `REMOTE47 cmd=1 page=0` (BRIDGE). Verze pro podepsané OTA je 3; sériový prefix zůstává R4.
+| Příkaz | Co změní |
+|---|---|
+| 11 / 12 | Zvuk zapnout / vypnout |
+| 13 / 14 | Noční limit jasu zapnout / vypnout (22–06 h, nejvýše 12 %) |
+| 15 / 16 | Automatický návrat na můstek zapnout / vypnout |
+| 17 | Otevřít stolní hodiny bez změny stylu |
+| 20–29 | Denní jas 10–100 % po 10 % |
+| 30–36 | Classic, Voyager, Deep Space, Tactical, Crimson, Night, Ice Blue |
+| 37–39 | Hodiny, hvězdy nebo warp; rovnou zobrazí stolní hodiny |
+
+Nastavení se ukládá do stejných položek jako při ovládání dotykem. Při stejné hodnotě se zápis přeskočí. Čísla 18 a 19 jsou rezervovaná. Android 1.2 může dál ovládat původních deset funkcí; nové ovládání potřebuje aktualizaci desky i telefonu, nikoli nové párování.
+
+Formát: stejný 44B rámec AES-GCM jako počty, posledních osm bajtů otevřeného textu je `F8 47 01 cmd 00 00 00 00`. Časové okno ±5 s, společné vzestupné časové razítko s oznámeními. Záznam provedení na USB: `REMOTE47 cmd=3 page=2 overlay=0` (ASTRO), `REMOTE47 cmd=1 page=0 overlay=0` (BRIDGE). Verze pro podepsané OTA je 4; sériový prefix zůstává R4.
