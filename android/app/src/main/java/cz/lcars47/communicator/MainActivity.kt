@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var countNote: TextView
     private var displayed: Map<AppSlot, Int>? = null
     private lateinit var boardView: TextView
+    private val colorNames by lazy { resources.getStringArray(R.array.profile_colors) }
+    private var profileStatus: TextView? = null
     private var remoteTitle: TextView? = null
     private lateinit var statusView: TextView
     private lateinit var keyIdView: TextView
@@ -118,6 +120,7 @@ class MainActivity : Activity() {
         countNote = label("", 14f); root.addView(countNote)
         countGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(countGrid)
+        root.addView(button(getString(R.string.profile_title), violet) { showProfiles() }.apply { isAllCaps = false })
         root.addView(header("02   /   NASTAVENÍ", violet))
         fun section(title: String, color: Int, opened: Boolean = false): LinearLayout {
             val box = LinearLayout(this).apply {
@@ -191,6 +194,58 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); showKeyId(); setChecked(bridgeSwitch, prefs.bridgeEnabled); ui.post(poll) }
+
+    private fun showProfiles() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            setPadding(dp(14), dp(8), dp(14), dp(12))
+        }
+        content.addView(label(getString(R.string.profile_hint)))
+        val defaultLabel = label("")
+        var slot = AppSlot.WHATSAPP
+        val choose = button("", blue) {}.apply { isAllCaps = false }
+        fun select(s: AppSlot) {
+            slot = s
+            choose.text = getString(appLabel(s)) + "   ▾"
+            defaultLabel.text = getString(R.string.profile_default, colorNames[s.ordinal])
+        }
+        select(slot)
+        choose.setOnClickListener {
+            val names = AppSlot.entries.map { getString(appLabel(it)) }.toTypedArray()
+            AlertDialog.Builder(this).setItems(names) { _, i -> select(AppSlot.entries[i]) }.show()
+        }
+        content.addView(choose)
+        content.addView(defaultLabel)
+        val inks = intArrayOf(0x27ea, 0x459f, 0xab9f, 0xfd20, 0xfbb7, 0x07ff, 0xfa08, 0xffe0)
+        val columns = if (resources.configuration.fontScale > 1.25f || resources.configuration.screenWidthDp < 350) 1 else 2
+        for (pair in inks.indices.chunked(columns)) {
+            val row = LinearLayout(this)
+            for (i in pair) {
+                val rgb = inks[i]
+                val ink = Color.rgb((rgb shr 11) * 255 / 31, ((rgb shr 5) and 63) * 255 / 63, (rgb and 31) * 255 / 31)
+                val pick = button(colorNames[i], ink) {
+                    when {
+                        !prefs.bridgeEnabled || !BridgeStatus.running -> toast(R.string.remote_bridge_unavailable)
+                        BridgeStatus.ble != BleLink.State.READY -> toast(R.string.remote_ble_unavailable)
+                        else -> BridgeService.remote(this, colorCommand(slot, i))
+                    }
+                }.apply { isAllCaps = false; minHeight = dp(50) }
+                row.addView(pick, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+            }
+            content.addView(row, lp(6))
+        }
+        val status = label("", 15f, orange).apply { minLines = 2 }
+        content.addView(status)
+        profileStatus = status
+        refreshBoard()
+        AlertDialog.Builder(this).setTitle(R.string.profile_title).setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton(R.string.profile_close, null).create().apply {
+                window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                setOnDismissListener { profileStatus = null }
+                show()
+            }
+    }
 
     private fun showRemoteDialog() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(16)); setBackgroundColor(Color.BLACK) }
@@ -299,7 +354,13 @@ class MainActivity : Activity() {
         val ready = BridgeStatus.ble == BleLink.State.READY
         val reply = BridgeStatus.reply?.takeIf { ready }
         val last = BridgeStatus.lastCommand?.takeIf { ready && now - it.receivedAt in 0L..30_000L }
-        val ack = commandLabel(BridgeStatus.pendingCmd, BridgeStatus.unconfirmedCmd, last?.cmd ?: 0, last?.result ?: -1)
+        val id = listOf(BridgeStatus.pendingCmd, BridgeStatus.unconfirmedCmd, last?.cmd ?: 0).firstOrNull { it != 0 } ?: 0
+        val tag = commandLabel(BridgeStatus.pendingCmd, BridgeStatus.unconfirmedCmd, last?.cmd ?: 0, last?.result ?: -1)
+        val ack = if (id in 64..127) {
+            val app = getString(appLabel(AppSlot.entries[(id - 64) / 8]))
+            "$tag · $app / ${colorNames[id % 8]}"
+        } else tag
+        profileStatus?.text = if (id in 64..127) ack else linkView.text
         val summary = when {
             !ready -> "ESP  /  bez spojení"
             BridgeStatus.legacyFw -> "ESP  /  čtení stavu není dostupné"

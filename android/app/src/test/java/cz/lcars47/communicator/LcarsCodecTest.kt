@@ -21,9 +21,17 @@ class LcarsCodecTest {
         assertEquals("0000000000000001f847011400000000", RemoteCommandCodec.plaintext(1, 20).toHex())
         assertEquals("0000000000000001f847012700000000", RemoteCommandCodec.plaintext(1, 39).toHex())
     }
+    @Test fun colorCommandsMatchFirmware() {
+        val ids = AppSlot.entries.flatMap { slot -> (0..7).map { color -> colorCommand(slot,color) } }
+        assertEquals((64..127).toList(), ids)
+        assertEquals(118, colorCommand(AppSlot.PHONE,6))
+        for (invalid in listOf(-1,8)) assertThrows(IllegalArgumentException::class.java) {
+            colorCommand(AppSlot.OUTLOOK,invalid)
+        }
+    }
     @Test fun allRemoteIdsMatchFirmware() {
         for (cmd in 0..255) {
-            val valid = cmd in 1..17 || cmd in 20..39
+            val valid = cmd in 1..17 || cmd in 20..39 || cmd in 64..127
             assertEquals(valid, RemoteCommandCodec.isValid(cmd))
             if (valid) assertEquals(cmd, RemoteCommandCodec.plaintext(1, cmd)[11].toInt())
         }

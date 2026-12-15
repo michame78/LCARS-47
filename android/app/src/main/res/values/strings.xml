@@ -81,4 +81,12 @@
     <string name="transport_ble">BLE</string>
     <string name="transport_mqtt">MQTT</string>
     <string name="remote_busy">Probíhá přenos. Příkaz nebyl odeslán, zkus to znovu.</string>
+    <string name="profile_title">Barvy oznámení</string>
+    <string name="profile_hint">Vyber aplikaci a klepni na barvu. ESP ji uloží pro Warp a COMM. Příjem oznámení se tím nezapne.</string>
+    <string name="profile_default">Výchozí barva: %1$s</string>
+    <string name="profile_close">Zavřít</string>
+    <string-array name="profile_colors">
+        <item>Zelená</item><item>Modrá</item><item>Fialová</item><item>Oranžová</item>
+        <item>Růžová</item><item>Tyrkysová</item><item>Červená</item><item>Žlutá</item>
+    </string-array>
 </resources>

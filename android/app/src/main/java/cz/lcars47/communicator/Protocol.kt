@@ -98,8 +98,13 @@ object LcarsCodec {
     }
 }
 
+internal fun colorCommand(slot: AppSlot, color: Int): Int {
+    require(color in 0..7)
+    return 64 + slot.ordinal * 8 + color
+}
+
 object RemoteCommandCodec {
-    fun isValid(command: Int): Boolean = command in 1..17 || command in 20..39
+    fun isValid(command: Int): Boolean = command in 1..17 || command in 20..39 || command in 64..127
     fun plaintext(timestampMs: Long, command: Int): ByteArray {
         require(timestampMs >= 0 && isValid(command))
         return ByteBuffer.allocate(Lcars.PLAIN_SIZE).putLong(timestampMs)
