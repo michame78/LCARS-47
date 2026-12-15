@@ -52,3 +52,22 @@ Po zápisu přes BLE telefon čte stejnou charakteristiku. Samotné přijetí z�
 Stav se obnovuje po povelech a při přenosu počtů oznámení (běžně každých 30 s). Stáří je od přijetí na telefonu. Po 45 s bez nového vzorku se hodnoty skryjí. Denní jas je uložená hodnota před omezením nočním režimem. Přepnutí dotykem se projeví při dalším vzorku.
 
 Odpověď: nový náhodný nonce 12 B, AES-128-GCM ciphertext 16 B a tag 16 B. AAD je ASCII `R83!` + 12 B nonce požadavku. Otevřený text: původní časové razítko v ms (8 B big-endian), dále po jednom bajtu povel (0 = počty), výsledek, stránka, překryv, denní jas, příznaky (bity 0 zvuk, 1 noc, 2 návrat), paleta a styl hodin. Neodpovídající rámce nejsou potvrzení. OTA verze 5.
+
+## Barvy oznámení (R8.4, Android 1.6)
+
+Na hlavní obrazovce zvol **Barvy oznámení**, vyber aplikaci a klepni na barvu. Počkej na „Provedeno“ s názvem aplikace a barvou. Popisek „Výchozí barva“ je doporučená volba, nikoli odečtená hodnota. Pro návrat k výchozí barvě ji vyber znovu. Volba barvy nemění oprávnění ani filtr aplikací. Na starším firmwaru se neuloží.
+
+| Aplikace | Výchozí barva |
+|---|---|
+| WhatsApp | zelená |
+| Outlook | modrá |
+| Teams | fialová |
+| Gmail | oranžová |
+| Messenger | růžová |
+| Telegram | tyrkysová |
+| Telefon | červená |
+| Kalendář | žlutá |
+
+Při několika aktivních zdrojích se Warp střídá po 2,4 s, každý zdroj má také vlastní úsek obvodu. Poplach má přednost. Telefon se řídí aplikací, nerozlišuje konkrétní druh hovoru. Android neposílá text zprávy ani jméno odesílatele.
+
+Mapování: BLE `64 + 8 × index aplikace + index barvy`, obě pořadí podle tabulky od nuly. ESP ukládá změněnou hodnotu do NVS `led0` až `led7`. Odpověď je potvrzení konkrétního povelu, nikoli výpis všech osmi nastavení. OTA verze 6.
