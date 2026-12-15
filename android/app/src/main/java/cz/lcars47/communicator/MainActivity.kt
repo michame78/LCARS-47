@@ -35,6 +35,12 @@ class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var secrets: SecretStore
     private val ui = Handler(Looper.getMainLooper())
+    private lateinit var keySection: LinearLayout
+    private lateinit var mqttSection: LinearLayout
+    private lateinit var linkView: TextView
+    private lateinit var countGrid: LinearLayout
+    private lateinit var countNote: TextView
+    private var displayed: Map<AppSlot, Int>? = null
     private lateinit var statusView: TextView
     private lateinit var keyIdView: TextView
     private lateinit var keyInput: EditText
@@ -86,57 +92,89 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); fitsSystemWindows = true; addView(root) }
         setContentView(scroll)
 
-        root.addView(header(getString(R.string.hdr_title), orange))
-        root.addView(button("Palubní terminál  /  SETUP", peach) {
-            keyInput.setText("")
-            startActivity(Intent(this, PanelActivity::class.java))
+        root.addView(label("LCARS  /  47     •     KOMUNIKÁTOR", 21f, orange).apply {
+            typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         })
-        root.addView(button("Dálkové ovládání", orange) { showRemoteDialog() })
-        root.addView(header(getString(R.string.sec_status), blue))
+        val bands = LinearLayout(this)
+        for ((i, color) in listOf(orange, violet, blue, peach).withIndex()) {
+            bands.addView(android.view.View(this).apply { background = pill(color) },
+                LinearLayout.LayoutParams(0, dp(9), if (i == 0) 5f else 1f).apply { marginEnd = dp(4) })
+        }
+        root.addView(bands, lp(8))
+        linkView = label("", 19f, blue).apply { typeface = Typeface.DEFAULT_BOLD }
+        root.addView(linkView)
         statusView = label("", 14f); root.addView(statusView)
-
-        root.addView(header(getString(R.string.sec_key), violet))
-        keyIdView = label("", 14f); root.addView(keyIdView)
+        root.addView(button("Dálkové ovládání", orange) { showRemoteDialog() }.apply {
+            minHeight = dp(58); textSize = 17f; isAllCaps = false
+        })
+        root.addView(header("01   /   OZNÁMENÍ V TELEFONU", blue))
+        countNote = label("", 14f); root.addView(countNote)
+        countGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(countGrid)
+        root.addView(header("02   /   NASTAVENÍ", violet))
+        fun section(title: String, color: Int, opened: Boolean = false): LinearLayout {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (opened) android.view.View.VISIBLE else android.view.View.GONE
+            }
+            fun caption() = (if (box.visibility == android.view.View.VISIBLE) "−    " else "+    ") + title
+            lateinit var toggle: Button
+            toggle = button(caption(), color) {
+                if (box.visibility == android.view.View.VISIBLE) {
+                    box.visibility = android.view.View.GONE
+                    if (box === keySection) keyInput.setText("")
+                    if (box === mqttSection) mqttPass.setText("")
+                } else box.visibility = android.view.View.VISIBLE
+                toggle.text = caption()
+            }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(18), 0, dp(12), 0); isAllCaps = false }
+            root.addView(toggle); root.addView(box)
+            return box
+        }
+        keySection = section("Párování a klíč", peach, !secrets.has(SecretStore.KEY))
+        keyIdView = label("", 14f); keySection.addView(keyIdView)
         keyInput = edit(R.string.key_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        keyInput.filters = arrayOf(InputFilter.LengthFilter(32)); root.addView(keyInput)
-        root.addView(button(getString(R.string.key_save), violet) { saveKey() })
+        keyInput.filters = arrayOf(InputFilter.LengthFilter(32)); keySection.addView(keyInput)
+        keySection.addView(button(getString(R.string.key_save), violet) { saveKey() })
 
-        root.addView(header(getString(R.string.sec_notif), orange))
-        root.addView(label(getString(R.string.privacy_note), 12f))
-        notifSwitch = sw(getString(R.string.notif_optin), prefs.notifOptIn) { on -> onNotifToggle(on) }; root.addView(notifSwitch)
-        root.addView(button(getString(R.string.notif_open_settings), blue) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
-        root.addView(label(getString(R.string.apps_hint)))
+        val notifications = section("Oznámení a aplikace", blue)
+        notifications.addView(label(getString(R.string.privacy_note), 12f))
+        notifSwitch = sw(getString(R.string.notif_optin), prefs.notifOptIn) { on -> onNotifToggle(on) }; notifications.addView(notifSwitch)
+        notifications.addView(button(getString(R.string.notif_open_settings), blue) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        notifications.addView(label(getString(R.string.apps_hint)))
         for (s in AppSlot.entries) {
             val x = sw(getString(appLabel(s)), prefs.isAllowed(s)) { on ->
                 prefs.setAllowed(s, on); CountStore.setAllowed(prefs.allowedSlots()); CountListener.refreshNow()
             }
-            appSwitches[s] = x; root.addView(x)
+            appSwitches[s] = x; notifications.addView(x)
         }
 
-        root.addView(header(getString(R.string.sec_bridge), blue))
-        bridgeSwitch = sw(getString(R.string.bridge_switch), prefs.bridgeEnabled) { on -> onBridgeToggle(on) }; root.addView(bridgeSwitch)
+        val transport = section("Bluetooth a test přenosu", orange)
+        bridgeSwitch = sw(getString(R.string.bridge_switch), prefs.bridgeEnabled) { on -> onBridgeToggle(on) }; transport.addView(bridgeSwitch)
 
-        root.addView(header(getString(R.string.sec_mqtt), violet))
-        root.addView(label(getString(R.string.mqtt_note), 12f))
-        mqttEnable = sw(getString(R.string.mqtt_enable), prefs.mqttEnabled) { on -> prefs.mqttEnabled = on; reloadIfRunning() }; root.addView(mqttEnable)
-        mqttHost = edit(R.string.mqtt_host_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); mqttHost.setText(prefs.mqttHost); root.addView(mqttHost)
-        mqttPort = edit(R.string.mqtt_port_hint, InputType.TYPE_CLASS_NUMBER); mqttPort.setText(prefs.mqttPort.toString()); root.addView(mqttPort)
-        mqttTls = sw(getString(R.string.mqtt_tls), prefs.mqttTls) { }; root.addView(mqttTls)
-        mqttUser = edit(R.string.mqtt_user_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); mqttUser.setText(prefs.mqttUser); root.addView(mqttUser)
-        mqttPass = edit(R.string.mqtt_pass_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        if (secrets.has(SecretStore.MQTT_PASS)) mqttPass.setHint(R.string.mqtt_pass_stored)
-        root.addView(mqttPass)
-        root.addView(button(getString(R.string.mqtt_save), violet) { saveMqtt() })
-
-        root.addView(header(getString(R.string.sec_test), orange))
-        root.addView(button(getString(R.string.test_button), orange) {
+        transport.addView(button(getString(R.string.test_button), orange) {
             if (!prefs.bridgeEnabled) toast(R.string.test_need_bridge) else { BridgeService.test(this); toast(R.string.test_sent) }
         })
 
-        root.addView(header(getString(R.string.sec_data), red))
-        root.addView(button(getString(R.string.wipe_button), red) {
+        mqttSection = section("Záložní MQTT", violet)
+        mqttSection.addView(label(getString(R.string.mqtt_note), 12f))
+        mqttEnable = sw(getString(R.string.mqtt_enable), prefs.mqttEnabled) { on -> prefs.mqttEnabled = on; reloadIfRunning() }; mqttSection.addView(mqttEnable)
+        mqttHost = edit(R.string.mqtt_host_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI); mqttHost.setText(prefs.mqttHost); mqttSection.addView(mqttHost)
+        mqttPort = edit(R.string.mqtt_port_hint, InputType.TYPE_CLASS_NUMBER); mqttPort.setText(prefs.mqttPort.toString()); mqttSection.addView(mqttPort)
+        mqttTls = sw(getString(R.string.mqtt_tls), prefs.mqttTls) { }; mqttSection.addView(mqttTls)
+        mqttUser = edit(R.string.mqtt_user_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); mqttUser.setText(prefs.mqttUser); mqttSection.addView(mqttUser)
+        mqttPass = edit(R.string.mqtt_pass_hint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        if (secrets.has(SecretStore.MQTT_PASS)) mqttPass.setHint(R.string.mqtt_pass_stored)
+        mqttSection.addView(mqttPass)
+        mqttSection.addView(button(getString(R.string.mqtt_save), violet) { saveMqtt() })
+
+        val privacy = section("Soukromí a data", red)
+        privacy.addView(button(getString(R.string.wipe_button), red) {
             AlertDialog.Builder(this).setMessage(R.string.wipe_confirm)
                 .setPositiveButton(R.string.allow) { _, _ -> wipe() }.setNegativeButton(R.string.cancel, null).show()
+        })
+        root.addView(button("Palubní terminál  /  SETUP", peach) {
+            keyInput.setText(""); mqttPass.setText("")
+            startActivity(Intent(this, PanelActivity::class.java))
         })
         showKeyId()
         // Updating the APK stops the service, but preserves the user's opt-in.
@@ -248,15 +286,39 @@ class MainActivity : Activity() {
             BleLink.State.STOPPED -> R.string.ble_stopped; BleLink.State.BT_OFF -> R.string.ble_bt_off; BleLink.State.SCANNING -> R.string.ble_scanning
             BleLink.State.CONNECTING -> R.string.ble_connecting; BleLink.State.READY -> R.string.ble_ready
             BleLink.State.MTU_LOW -> R.string.ble_mtu_low; BleLink.State.FAILED -> R.string.ble_failed })
-        sb.append(getString(R.string.st_ble, ble)).append('\n')
+        linkView.text = getString(R.string.st_ble, ble)
+        linkView.setTextColor(if (BridgeStatus.ble == BleLink.State.READY) blue else orange)
         val tr = { t: Int -> getString(if (t == 2) R.string.transport_mqtt else R.string.transport_ble) }
         if (BridgeStatus.lastOkAt == 0L) sb.append(getString(R.string.st_never)) else
             sb.append(getString(R.string.st_last, DateFormat.getTimeInstance().format(Date(BridgeStatus.lastOkAt)), tr(BridgeStatus.lastTransport)))
         if (BridgeStatus.lastFailTransport != 0) sb.append('\n').append(getString(R.string.st_last_fail, tr(BridgeStatus.lastFailTransport)))
         if (BridgeStatus.errorRes != 0) sb.append('\n').append(getString(BridgeStatus.errorRes))
-        sb.append('\n').append(getString(R.string.st_counts, CountStore.snapshot().joinToString(" "))).append('\n')
+
         val granted = getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(this, CountListener::class.java))
-        sb.append(getString(if (granted) R.string.st_listener_ok else R.string.st_listener_no))
+        val allowed = prefs.allowedSlots()
+        val counts = dashboardCounts(CountStore.snapshot(), allowed, prefs.notifOptIn && granted && CountListener.connected)
+        countNote.text = when {
+            !prefs.notifOptIn -> "Přenos oznámení je vypnutý."
+            !granted -> getString(R.string.st_listener_no)
+            !CountListener.connected -> "Čekám na službu oznámení."
+            allowed.isEmpty() -> "Vyber aplikace v nastavení oznámení."
+            else -> "Aktivní oznámení: ${counts.values.sum()}"
+        }
+        if (counts != displayed) {
+            displayed = counts
+            countGrid.removeAllViews()
+            val wide = resources.configuration.screenWidthDp >= 350 && resources.configuration.fontScale <= 1.2f
+            for (group in counts.entries.chunked(if (wide) 2 else 1)) {
+                val row = LinearLayout(this)
+                for ((slot, count) in group) {
+                    val cell = label("${getString(appLabel(slot))}   $count", 15f, if (count > 0) orange else violet)
+                    cell.background = pill(0xff191527.toInt())
+                    cell.setPadding(dp(14), dp(10), dp(8), dp(10))
+                    row.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+                }
+                countGrid.addView(row, lp(5))
+            }
+        }
         statusView.text = sb.toString()
     }
 }

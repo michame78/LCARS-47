@@ -8,6 +8,15 @@ class CountsTest {
     @Before fun reset() { CountStore.setAllowed(emptySet()); CountStore.clear() }
     private val all = AppSlot.entries.toSet()
 
+    @Test fun dashboardNeverShowsRevokedCounts() {
+        val raw = intArrayOf(3, 5, 0, 0, 0, 0, 0, 1)
+        val allowed = setOf(AppSlot.WHATSAPP, AppSlot.CALENDAR, AppSlot.TEAMS)
+        assertTrue(dashboardCounts(raw, allowed, false).isEmpty())
+        assertEquals(mapOf(AppSlot.WHATSAPP to 3, AppSlot.TEAMS to 0, AppSlot.CALENDAR to 1),
+            dashboardCounts(raw, allowed, true))
+        assertTrue(dashboardCounts(raw, emptySet(), true).isEmpty())
+    }
+
     @Test fun wireOrder() {
         assertEquals(listOf("WHATSAPP", "OUTLOOK", "TEAMS", "GMAIL", "MESSENGER", "TELEGRAM", "PHONE", "CALENDAR"), AppSlot.entries.map { it.name })
     }

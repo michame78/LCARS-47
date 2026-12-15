@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 class CountListener : NotificationListenerService() {
     companion object {
         @Volatile private var instance: CountListener? = null
+        val connected: Boolean get() = instance != null
         fun refreshNow() { instance?.refresh() }
     }
 

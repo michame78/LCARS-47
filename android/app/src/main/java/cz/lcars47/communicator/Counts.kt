@@ -2,6 +2,9 @@ package cz.lcars47.communicator
 
 import java.util.concurrent.CopyOnWriteArraySet
 
+internal fun dashboardCounts(raw: IntArray, allowed: Set<AppSlot>, available: Boolean): Map<AppSlot, Int> =
+    if (!available) emptyMap() else AppSlot.entries.filter { it in allowed }.associateWith { raw[it.ordinal] }
+
 object CountEngine {
     private val index: Map<String, AppSlot> = buildMap { for (s in AppSlot.entries) for (p in s.packages) put(p, s) }
     fun slotFor(pkg: String): AppSlot? = index[pkg]
