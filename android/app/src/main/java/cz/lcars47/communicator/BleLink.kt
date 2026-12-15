@@ -26,6 +26,7 @@ class BleLink(private val ctx: Context, private val listener: Listener) {
     private var gatt: BluetoothGatt? = null
     private var ch: BluetoothGattCharacteristic? = null
     private var writing = false
+    val isBusy: Boolean get() = writing
     private var backoff = 2000L
     private var mtu = 23
     @Volatile var isReady = false; private set

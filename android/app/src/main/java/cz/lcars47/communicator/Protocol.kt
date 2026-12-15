@@ -99,8 +99,9 @@ object LcarsCodec {
 }
 
 object RemoteCommandCodec {
+    fun isValid(command: Int): Boolean = command in 1..17 || command in 20..39
     fun plaintext(timestampMs: Long, command: Int): ByteArray {
-        require(timestampMs >= 0 && command in 1..10)
+        require(timestampMs >= 0 && isValid(command))
         return ByteBuffer.allocate(Lcars.PLAIN_SIZE).putLong(timestampMs)
             .put(byteArrayOf(0xF8.toByte(), 0x47, 1, command.toByte(), 0, 0, 0, 0)).array()
     }

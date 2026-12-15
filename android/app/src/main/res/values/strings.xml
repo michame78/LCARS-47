@@ -80,4 +80,5 @@
     <string name="err_disabled">Odesílání je vypnuté.</string>
     <string name="transport_ble">BLE</string>
     <string name="transport_mqtt">MQTT</string>
+    <string name="remote_busy">Probíhá přenos. Příkaz nebyl odeslán, zkus to znovu.</string>
 </resources>

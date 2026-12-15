@@ -14,8 +14,18 @@ class LcarsCodecTest {
         val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, nonce))
         assertEquals(expected, cipher.doFinal(frame, 12, 32).toHex())
-        for (invalid in listOf(0, 11)) org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+        for (invalid in listOf(-1, 0, 18, 19, 40, 41, 256)) org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             RemoteCommandCodec.plaintext(1, invalid)
+        }
+        assertEquals("0000000000000001f847010b00000000", RemoteCommandCodec.plaintext(1, 11).toHex())
+        assertEquals("0000000000000001f847011400000000", RemoteCommandCodec.plaintext(1, 20).toHex())
+        assertEquals("0000000000000001f847012700000000", RemoteCommandCodec.plaintext(1, 39).toHex())
+    }
+    @Test fun allRemoteIdsMatchFirmware() {
+        for (cmd in 0..255) {
+            val valid = cmd in 1..17 || cmd in 20..39
+            assertEquals(valid, RemoteCommandCodec.isValid(cmd))
+            if (valid) assertEquals(cmd, RemoteCommandCodec.plaintext(1, cmd)[11].toInt())
         }
     }
     private val keyHex = "000102030405060708090a0b0c0d0e0f"

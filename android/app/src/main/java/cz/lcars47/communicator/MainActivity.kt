@@ -148,12 +148,36 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); showKeyId(); setChecked(bridgeSwitch, prefs.bridgeEnabled); ui.post(poll) }
 
     private fun showRemoteDialog() {
-        val choices = arrayOf("BRIDGE", "TRI", "ASTRO", "OPS", "LOG", "SYSTEM", "SCAN", "WARP+", "RED ALERT", "NORM")
-        AlertDialog.Builder(this).setTitle("Dálkové ovládání").setItems(choices) { _, i ->
-            if (!prefs.bridgeEnabled || !BridgeStatus.running) { toast(R.string.remote_bridge_unavailable); return@setItems }
-            if (BridgeStatus.ble != BleLink.State.READY) { toast(R.string.remote_ble_unavailable); return@setItems }
-            BridgeService.remote(this, i + 1)
-        }.setNegativeButton(R.string.cancel, null).show()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(16)); setBackgroundColor(Color.BLACK) }
+        val scroll = ScrollView(this).apply { addView(content) }
+        fun section(title: String, color: Int, entries: List<Pair<Int, String>>) {
+            content.addView(header(title, color))
+            val columns = if (resources.configuration.screenWidthDp < 350 || resources.configuration.fontScale > 1.25f) 1 else 2
+            entries.chunked(columns).forEach { group ->
+                val row = LinearLayout(this@MainActivity)
+                content.addView(row, lp(6))
+                group.forEach { (command, titleText) -> row.addView(Button(this).apply {
+                text = titleText; textSize = 17f; isAllCaps = false; minHeight = dp(54); setTextColor(Color.BLACK); background = pill(if (command == 9) red else color)
+                layoutParams = LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+                setOnClickListener {
+                    when {
+                        !prefs.bridgeEnabled || !BridgeStatus.running -> toast(R.string.remote_bridge_unavailable)
+                        BridgeStatus.ble != BleLink.State.READY -> toast(R.string.remote_ble_unavailable)
+                        else -> BridgeService.remote(this@MainActivity, command)
+                    }
+                }
+            }) }
+            }
+        }
+        section("HLAVNÍ POVELY", orange, listOf("BRIDGE", "TRI", "ASTRO", "OPS", "LOG", "SYSTEM", "SCAN", "WARP+", "RED ALERT", "NORM").mapIndexed { i, t -> i + 1 to t })
+        section("REŽIMY", peach, listOf(11 to "Zvuk zap", 12 to "Zvuk vyp", 13 to "Noční jas zap", 14 to "Noční jas vyp", 15 to "Automatický návrat zap", 16 to "Automatický návrat vyp", 17 to "Zobrazit stolní hodiny"))
+        section("DENNÍ JAS", violet, (20..29).map { it to "Jas ${((it - 19) * 10)} %" })
+        section("BAREVNÁ PALETA", blue, listOf("CLASSIC", "VOYAGER", "DEEP SPACE", "TACTICAL", "CRIMSON", "NIGHT", "ICE BLUE").mapIndexed { i, n -> i + 30 to n })
+        section("STYL HODIN", orange, listOf(37 to "Hodiny", 38 to "Hvězdy", 39 to "Warp"))
+        AlertDialog.Builder(this).setTitle("Dálkové ovládání").setView(scroll).setNegativeButton("Zavřít", null).create().apply {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            show()
+        }
     }
     override fun onPause() { ui.removeCallbacks(poll); super.onPause() }
 

@@ -72,7 +72,11 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
         if (Perms.missingBle(this).isNotEmpty()) return fail(R.string.err_perm)
         if (intent?.action == ACTION_REMOTE) {
             val sent = sendRemote(intent.getIntExtra("command", 0))
-            android.widget.Toast.makeText(this, if (sent) R.string.remote_sent else R.string.remote_ble_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, when {
+                sent -> R.string.remote_sent
+                ble.isBusy -> R.string.remote_busy
+                else -> R.string.remote_ble_unavailable
+            }, android.widget.Toast.LENGTH_SHORT).show()
             if (!started) stopSelf()
             return START_NOT_STICKY
         }
@@ -116,7 +120,7 @@ class BridgeService : Service(), BleLink.Listener, CountStore.Listener {
     private fun sendSnapshot() = sendFrame(CountStore.snapshot())
 
     private fun sendRemote(command: Int): Boolean {
-        if (command !in 1..10 || !started || !ble.isReady) return false
+        if (!RemoteCommandCodec.isValid(command) || !started || !ble.isReady) return false
         val k = key ?: return false
         val ts = clock.next(System.currentTimeMillis()); prefs.lastTs = ts
         return ble.write(RemoteCommandCodec.encode(k, ts, command))
